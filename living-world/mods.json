@@ -1,0 +1,30 @@
+{
+  "schema": "vise.mod_package.v1",
+  "id": "living-world",
+  "name": "Living World",
+  "version": "0.1.0",
+  "author": "VISE contributors",
+  "description": "A modern-day living world: named locals with grudges, fear, wounds, crews, wars, a city feed, messages and graves. Native GameUI notices and world prompts; overlay cards, X-ray and menu.",
+  "type": "luau",
+  "target_build": "1.0.2.1",
+  "vise_abi": "1.1",
+  "files": [
+    "scripts/living_world.luau",
+    "scripts/lib/lw_util.luau",
+    "scripts/lib/lw_data.luau",
+    "scripts/lib/lw_model.luau",
+    "scripts/lib/lw_store.luau",
+    "scripts/lib/lw_engine.luau",
+    "scripts/lib/lw_mind.luau",
+    "scripts/lib/lw_ui.luau",
+    "scripts/lib/lw_hud.luau",
+    "scripts/lib/lw_menu.luau",
+    "scripts/living_world/fonts/BarlowSemiCondensed-Regular.ttf",
+    "scripts/living_world/fonts/BarlowSemiCondensed-Medium.ttf",
+    "scripts/living_world/fonts/BarlowSemiCondensed-SemiBold.ttf",
+    "scripts/living_world/fonts/OFL.txt"
+  ],
+  "requires_libs": [
+    "game_ui"
+  ]
+}
