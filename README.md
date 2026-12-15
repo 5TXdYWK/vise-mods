@@ -18,3 +18,5 @@ Install each mod separately by following the README in its folder. Most need VIS
 ## Licenses
 
 Each project keeps its own license and third-party notices. The weather fix is GPL-3.0-or-later; bundled fonts and other third-party assets are covered by the notices in their project folders.
+
+stinky smegma
