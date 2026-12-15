@@ -8,6 +8,7 @@ Knock an enemy down and leave them alive. Sometimes they get back up later as a 
 
 - Enemies who come back with a name, a title, a level from 1 to 10, strengths and a weakness.
 - Ambushes while you are out in free roam.
+- If you are driving when an ambush starts, the Nemesis and his helpers pull up in cars and chase you. Get out and they will leave their cars to fight on foot.
 - Helpers who arrive with the Nemesis. Higher levels bring more. A level 10 Nemesis brings 10 to 15.
 - Helpers carry weaker guns than their boss and keep shooting until they are badly hurt.
 - A Nemesis who gets hurt badly runs away. If he gets away or you spare him, he gets stronger and comes back. If you kill him, he stays dead.
