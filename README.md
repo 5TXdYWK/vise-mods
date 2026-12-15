@@ -1,6 +1,6 @@
 # GTA VI VISE Mods
 
-A collection of Luau mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXdYWK/VISE). Each folder is a separate project with its own README and install steps.
+A collection of mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXdYWK/VISE). Each folder is a separate project with its own README and install steps.
 
 | Project | Status | What it is |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ A collection of Luau mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXd
 | [vise-dialog](vise-dialog/) | Usable | Visual-novel dialog UI library with speaker plates, typewriter text, pages and choices. |
 | [vise-nap](vise-nap/) | Usable | Sit on a chair or bench to nap for eight in-game hours using the game's own prompts and menus. |
 | [vise-speedometer](vise-speedometer/) | Usable | Need for Speed: Underground 2 style speedometer cluster. |
+| [vise-nemesis](vise-nemesis/) | Usable | Enemies you spare can come back with a name, a grudge and helpers. They level up, use better guns and remember you between saves. |
 | [living-world](living-world/) | **Non-functional work in progress** | Unfinished living-world and nemesis layer. Not usable yet; kept for development. |
 
 ## Install
