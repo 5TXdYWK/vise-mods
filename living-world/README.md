@@ -1,6 +1,6 @@
 # Living World
 
-> **Status: non-functional work in progress.** This mod is not usable yet. The notes below describe the intended design and are kept for development only.
+> **Status: abandoned.** This mod was never finished and is not usable. The notes below describe the intended design and are kept for reference only.
 
 A modern-day **living world and nemesis layer** for GTA VI (`1.0.2.1`) on VISE. It turns
 the ambient population of Leonida into people who remember you: names, outfits, ranks,
