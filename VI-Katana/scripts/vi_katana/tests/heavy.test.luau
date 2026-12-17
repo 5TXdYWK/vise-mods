@@ -154,17 +154,7 @@ T.test("King of Swords heavy button selects power1..power5 by movement direction
     T.equal(heavy_keyboard(), "katana_kos_power5")
 end)
 
-T.test("gamepad Y triggers heavy and bank heavy respects the attack lock", function()
-    reload_kit("katana_2h")
-    still()
-    T.pad_hold("Y")
-    T.wait(100)
-    T.equal(last_play().clip, "katana_attack_power")
-    T.pad_release("Y")
-    T.wait(100)
-
-    -- Heavy clip rate 1.0 has dur 65/30 = 2.1667 s; cancel_at = 70% = 1.5167 s.
-    -- Start heavy again, then press normal inside the lock: it must be ignored.
+T.test("keyboard F6 triggers heavy and bank heavy respects the attack lock", function()
     reload_kit("katana_2h")
     still()
     local plays = play_count()
@@ -182,35 +172,18 @@ T.test("gamepad Y triggers heavy and bank heavy respects the attack lock", funct
     T.wait(100)
 end)
 
-T.test("gamepad Y default actions are suppressed only while Katana is active on foot", function()
+T.test("heavy does not touch PAD::DISABLE_CONTROL_ACTION and gamepad Y is unbound", function()
     reload_kit("katana_2h")
     still()
     T.wait(100)
-    local calls = T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b")
-    T.truthy(#calls >= 4, "Y default actions should be suppressed while Katana is active")
-    local wanted = {
-        [0xCEFD9220] = true, -- INPUT_ENTER
-        [0x9EFB5650] = true, -- INPUT_SWITCH_CAMERA
-        [0xD51B784F] = true, -- INPUT_CONTEXT_Y
-        [0xC75C27B0] = true, -- INPUT_IGNITE
-    }
-    local seen = {}
-    for _, c in ipairs(calls) do
-        if wanted[c[2]] and c[3] == true then
-            seen[c[2]] = true
-        end
-    end
-    for h in pairs(wanted) do
-        T.truthy(seen[h], string.format("missing suppression for action 0x%08X", h))
-    end
-
-    -- Holster/switch to another weapon: gamepad Y must return to normal game actions.
-    T.fake("WEAPON::GET_SELECTED_PED_WEAPON", "u32", 0)
+    T.equal(#T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b"), 0,
+        "heavy must not call the crashing control-suppression native")
+    local before = play_count()
+    T.pad_hold("Y")
     T.wait(150)
-    local before = #T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b")
-    T.wait(200)
-    T.equal(#T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b"), before,
-        "inactive Katana must not suppress gamepad Y")
+    T.pad_release("Y")
+    T.wait(50)
+    T.equal(play_count(), before, "gamepad Y must not trigger heavy without an exclusive binding")
 end)
 
 T.test("heavy press does not advance the normal bank step", function()

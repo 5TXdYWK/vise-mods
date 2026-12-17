@@ -1,0 +1,22 @@
+### GET_ENTITY_COORDS
+  [natives-verified-1.0.2.1.md] | `ENTITY::GET_ENTITY_COORDS` | `0x6C660BB25792A0F9` | `0x03C09D00` | `h,b->v3` | Loads 16-byte handle h + bool alive ([rax+10h]!=0 -> r8b); calls 0x140350100(&outVec, &h, r8b) and stores 16-byte v3 to [rsi+8]; embedded hash 0x6C660BB25792A0F9 at 0x143C09D62. |
+### GET_ENTITY_ROTATION
+  [natives-verified-1.0.2.1.md] | `ENTITY::GET_ENTITY_ROTATION` | `0x3CD34B701F635079` | `0x03C0A7B0` | `h,i32->v3` | Loads 16-byte handle h ([rax]) + i32 rotOrder ([rax+10h] -> r8d); calls 0x141B4F080(&outVec, &h, r8d) writing 16-byte v3 to [rsi+8]; embedded hash 0x3CD34B701F635079 at 0x143C0A80E. |
+  [streaming-physics-ai-1.0.2.1.md] | `ENTITY::GET_ENTITY_ROTATION_VELOCITY` | `0x9749C5EA51F1FB46` | `0x03C0A740` | `v3->v3` | `rage.tools model-listed` | Embedded hash 0x9749C5EA51F1FB46 at 0x143C0A79A; unpacks [rax+0x0]:16B(v3) -> impl 0x143C2FA50 (CPhysical* resolve (0x1407BA630)), ret v3 -> [rsi+8]. |
+### GET_ENTITY_QUATERNION
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x2EDAE1E0ED4ED0A7` | `0x03C0A660` | `ENTITY::GET_ENTITY_QUATERNION` | `v3,u64,u64,u64,u64->` | `0x143C2FAE0` | `rage.tools model-verified` |
+### GET_ENTITY_HEADING
+  [natives-verified-1.0.2.1.md] | `ENTITY::GET_ENTITY_HEADING` | `0x91D0AAF83DCF226A` | `0x03C09ED0` | `h->f32` | Resolves 16-byte handle h via 0x140350170 -> 0x142084FA0(CEntity*) returning xmm0 float written via vmovss to [rsi+8]; embedded hash 0x91D0AAF83DCF226A at 0x143C09F40. |
+### GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x4F1ED7B7E7660CD7` | `0x03C0BD10` | `ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS` | `h,v3->v3` | `0x141B4F130` | `verified-high` |
+### GET_WORLD_POSITION_OF_ENTITY_BONE
+  [streaming-physics-ai-1.0.2.1.md] | `ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE` | `0xCB97E35A7D305AF1` | `0x03C0CCF0` | `h,i32->v3` | `corroborated` | Embedded hash 0xCB97E35A7D305AF1 at 0x143C0CD4E; unpacks [rax+0x0]:16B(h), [rax+0x10]:i32 -> impl 0x145DAAD60, ret v3 -> [rsi+8]. |
+### _GET_LAST_DRAWN_POSITION_OF_ENTITY_BONE
+  [streaming-physics-ai-1.0.2.1.md] | `ENTITY::_GET_LAST_DRAWN_POSITION_OF_ENTITY_BONE` | `0x7F9A6E15A1DEBEED` | `0x03C0B570` | `h,i32->v3` | `rage.tools exe-ghidra-medium` | Embedded hash 0x7F9A6E15A1DEBEED at 0x143C0B5CE; unpacks [rax+0x0]:16B(h), [rax+0x10]:i32 -> impl 0x143C2EAA0, ret v3 -> [rsi+8]. |
+### _GET_LAST_DRAWN_ROTATION_OF_ENTITY_BONE
+  [streaming-physics-ai-1.0.2.1.md] | `ENTITY::_GET_LAST_DRAWN_ROTATION_OF_ENTITY_BONE` | `0xE3EDB5DDBDE4CB12` | `0x03C0B5E0` | `return_type_mismatch` | `(Entity p0, int p1, BOOL p2, int p3) -> Entity` | `h,i32,b,i32->v3` | Disassembled impl 0x143C2E8C0 resolves CEntity* via 0x140350170, queries bone matrix vtable [rax+0xA8], and returns Euler Vector3 rotation, NOT Entity; vi-natives declares -> Entity. |
+  [streaming-physics-ai-1.0.2.1.md] | `ENTITY::_GET_LAST_DRAWN_ROTATION_OF_ENTITY_BONE` | `0xE3EDB5DDBDE4CB12` | `0x03C0B5E0` | `h,i32,b,i32->v3` | `rage.tools exe-behaviour-medium` | Embedded hash 0xE3EDB5DDBDE4CB12 at 0x143C0B64D; unpacks [rax+0x0]:16B(h), [rax+0x10]:i32, [rax+0x18]:b, [rax+0x20]:i32 -> impl 0x143C2E8C0 (CEntity* resolve (0x140350170)), ret v3 -> [rsi+8]. |
+### GET_PED_BONE_COORDS
+  [sweep-ped-entity-player-1.0.2.1.md] | `0xBF1794B1E83F8039` | `0x04BCBF70` | `PED::GET_PED_BONE_COORDS` | `h,i32,v3->v3` | `0x144BEA2A0` | `corroborated` |
+### GET_PED_BONE_INDEX
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x41A551CEC0BD72F7` | `0x04BCBFF0` | `PED::GET_PED_BONE_INDEX` | `h,i32->i32` | `0x144BEA240` | `corroborated` |

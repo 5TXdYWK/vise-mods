@@ -29,11 +29,13 @@ local CARRIER = 0xED6E6008 -- weaponspec_melee_machete_default: the native melee
 local WALLET = 0x96F2DE61 -- PATHSET_PLAYER_CURRENCY bucket read/debited by VISE::_ADD_CASH
 local SHOP_PRICE = 50 -- catalog_price_sp CURRENCY_CASH price for the Machete carrier
 local SHOP_GRANT_TIMEOUT = 5.0 -- seconds for the async purchase grant to show as owned
+local SHOP_PROBE_INTERVAL = 1.0 -- seconds between ownership probes that refresh the shop menu label
 local ATTACK_CONTROL = 0x07CE1E61 -- GTA VI attack / melee control
 local SPAWN_KEY = "F4" -- spawns/enables the Katana (also a menu action)
 local MELEE_CONTROL = 0xB2F377E8 -- GTA VI alternate melee control
 local POWER_KEY = "F6" -- heavy/power key (hold while moving back to charge)
-local POWER_PAD = "Y" -- gamepad heavy/power button
+-- Gamepad heavy is disabled for now (Y leaked default game actions; PAD::DISABLE_CONTROL_ACTION loops crashed).
+local POWER_PAD = nil :: string?
 
 -- Moveset playback. Clips are authored at ~2 s; a clip is fitted to a typical
 -- native swing (DEFAULT_SWING) until the script measures the player's own swing,
@@ -152,7 +154,8 @@ local KITS = {
     {
         id = "centurion_mco",
         label = "For Honor - Centurion (MCO)",
-        description = "MCO chain moveset: normal and power combo graphs, directional slashes, sprint opener, and back-power charge attack. Power: R / pad Y.",
+        description = "MCO chain moveset: normal and power combo graphs, directional slashes, sprint opener, and back-power charge attack. Power: F6 / pad Y.",
+        rate_scale = 0.5, -- authored speed feels right at half of the adaptive-fit rate
         mode = "graph",
         starts = { normal = "attack1", power = "powerattack1", sprint_forward = "MCO_SprintAttack" },
         slots = {
@@ -284,6 +287,78 @@ for _, k in ipairs(KITS) do
 end
 local DEFAULT_KIT = KITS[1].id
 
+-- Blade trace windows: clip-progress fractions "open:close;open:close" during which the katana
+-- blade may strike. Derived offline (tools/derive_windows.py) from the real source clips:
+--   * 2H kit: hand-speed strike peak from the source kinematics (clips carry no annotations).
+--   * King of Swords: Collision_Add/Remove WEAPON node windows + HitFrame + hand-speed runs.
+--   * Centurion: HitFrame/preHitFrame/weaponswing windows + hand-speed runs; charge intro/loop
+--     have no window, charge outro carries the charged strike's HitFrame.
+-- The fractions are rate-invariant: adaptive fit, kit rate_scale and debug slow-mo stretch the
+-- clip and its windows together because the plugin compares them with the pose clock.
+local TRACE_WINDOWS = {
+    katana_attack_right = "0.3500:0.4500",
+    katana_attack_left = "0.3667:0.4333",
+    katana_attack_power = "0.3281:0.5312",
+    katana_attack_power_forward = "0.6400:0.7200",
+    katana_attack_power_left = "0.4286:0.5000",
+    katana_attack_power_right = "0.4857:0.5429",
+    katana_attack_sprint = "0.3500:0.4500",
+    katana_attack_run_forward_left = "0.3833:0.4333",
+    katana_attack_run_back_left = "0.3667:0.4333",
+    katana_attack_run_back_right = "0.3500:0.4500",
+    katana_attack_run_left_left = "0.3667:0.4333",
+    katana_attack_run_left_right = "0.3500:0.4500",
+    katana_attack_run_right_left = "0.3667:0.4333",
+    katana_attack_run_right_right = "0.3500:0.4500",
+    katana_kos_attack1 = "0.0923:0.2308",
+    katana_kos_attack2 = "0.1800:0.3200",
+    katana_kos_attack3 = "0.1698:0.5094",
+    katana_kos_power1 = "0.2885:0.8885",
+    katana_kos_power2 = "0.2400:0.7800",
+    katana_kos_power3 = "0.1455:0.6545",
+    katana_kos_power4 = "0.2000:0.5333;0.7778:0.8667",
+    katana_kos_power5 = "0.1698:0.5660",
+    cent_attack1 = "0.1167:0.3000",
+    cent_attack2 = "0.1167:0.3333",
+    cent_attack3 = "0.1273:0.3273",
+    cent_attack4 = "0.1167:0.3333",
+    cent_attack5 = "0.1167:0.3000",
+    cent_attack6 = "0.1167:0.3333",
+    cent_attack7 = "0.1014:0.3913",
+    cent_attack8 = "0.1014:0.3913",
+    cent_attack9 = "0.1273:0.3273",
+    cent_attack10 = "0.1273:0.2364",
+    cent_attack11 = "0.1167:0.3333",
+    cent_powerattack1 = "0.1094:0.3125",
+    cent_powerattack2 = "0.1027:0.4795",
+    cent_powerattack3 = "0.0923:0.2923",
+    cent_powerattack4 = "0.1111:0.3333",
+    cent_powerattack5 = "0.0923:0.2923",
+    cent_powerattack6 = "0.1111:0.3333",
+    cent_powerattack7 = "0.0775:0.2254",
+    cent_powerattack8 = "0.1087:0.2899",
+    cent_powerattack9 = "0.0974:0.4286",
+    cent_powerattack10 = "0.1027:0.4795",
+    cent_powerattackoutro1 = "0.1829:0.3780",
+    cent_sprintattack = "0.1228:0.3333",
+    cent_powerattack1_forward = "0.1489:0.5106",
+    cent_attack_dir_right = "0.1000:0.4333",
+    cent_attack_dir_back = "0.0759:0.4146",
+    cent_attack_dir_left = "0.1000:0.4500",
+    cent_outro_charge1 = "0.1829:0.3780",
+    cent_outro_charge2 = "0.1829:0.3780",
+    cent_outro_charge3 = "0.1829:0.3780",
+}
+
+-- Optional particle FX names for blade impacts (GTA VI PTFX asset + effect names are not
+-- confirmed in the VISE docs; leave empty to disable, fill from in-game testing).
+local TRACE_FX = {
+    world_asset = "",
+    world_effect = "",
+    ped_asset = "",
+    ped_effect = "",
+}
+
 -- Horizontal speed (m/s) above which the directional clips may open. GTA
 -- walking is ~1.5 m/s, so this ignores idle drift and slow nudges while a walk
 -- or run selects its directional attack.
@@ -312,6 +387,10 @@ local DEFAULTS = {
     debug_overlay = false, -- draw the animation debug readout and log each clip start
     debug_slow = 1.0, -- debug slow-mo multiplier on the attack playback rate
     moveset_kit = DEFAULT_KIT,
+    blade_trace = true, -- trace the real katana blade during strike windows (needs vi-katana trace support)
+    trace_damage = 0, -- optional bonus HP damage per new blade contact (0 = feedback only; stock Machete keeps damage)
+    trace_fx = false, -- optional PTFX burst on blade contacts (needs TRACE_FX asset/effect names)
+    trace_debug = false, -- draw the swept blade edge / hit markers in the world
 }
 
 local settings = {}
@@ -570,10 +649,73 @@ local function graph_outro_clip(kit: any, stage: number): string?
     return kit.charge and kit.charge.outro or nil
 end
 
+-- Poses ----------------------------------------------------------------------
+
+local POSE_EVENT = "vi_katana:pose"
+local POSE_STATUS = "vi_katana:pose_status"
+local TRACE_HIT = "vi_katana:trace_hit"
+local TRACE_DEBUG = "vi_katana:trace_debug"
+
+-- Raw 16-byte entity handle <-> 32 hex chars (plugin events carry hex, natives take handles).
 local function hex_handle(h: string): string
     return (string.gsub(h, ".", function(c)
         return string.format("%02x", string.byte(c))
     end))
+end
+
+local function unhex_handle(hex: string): string?
+    if type(hex) ~= "string" or #hex ~= 32 then
+        return nil
+    end
+    local out = buffer.create(16)
+    for i = 0, 15 do
+        local byte = tonumber(string.sub(hex, i * 2 + 1, i * 2 + 2), 16)
+        if not byte then
+            return nil
+        end
+        buffer.writeu8(out, i, byte)
+    end
+    return buffer.tostring(out)
+end
+
+local pose = {
+    ready = false,
+    trace = false, -- plugin reports trace support on "ready"
+    hello_t = 0.0,
+    hellos = 0,
+}
+
+-- Blade-trace bookkeeping (hits come from the plugin's shape-test sweep, policy stays here).
+local trace = {
+    seq = 0, -- increments on every play; hits for an older swing are ignored
+    hits = 0, -- hits in the current/last swing
+    last = nil :: string?,
+    last_t = -99.0,
+    damage_dealt = 0,
+    debug = nil :: { [string]: any }?,
+    hit_marks = {} :: { [string]: any },
+    draw_lines = {} :: { { number } },
+}
+
+local prop: any = nil -- forward declaration: pose_play reads prop.obj to arm blade tracing
+
+local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
+    local msg = { cmd = "play", clip = clip, ped = hex_handle(ped) }
+    if opts then
+        for k, v in pairs(opts) do
+            msg[k] = v
+        end
+    end
+    trace.seq += 1
+    local window = TRACE_WINDOWS[clip]
+    if window and settings.blade_trace and prop and prop.obj then
+        msg.trace = window
+        msg.prop = hex_handle(prop.obj)
+        msg.swing = tostring(trace.seq)
+        trace.hits = 0
+        trace.damage_dealt = 0
+    end
+    pcall(vise.events.emit, POSE_EVENT, msg)
 end
 
 local function exists(h: string?): boolean
@@ -592,27 +734,6 @@ local function player_ped(): string?
     return nil
 end
 
--- Poses ----------------------------------------------------------------------
-
-local POSE_EVENT = "vi_katana:pose"
-local POSE_STATUS = "vi_katana:pose_status"
-
-local pose = {
-    ready = false,
-    hello_t = 0.0,
-    hellos = 0,
-}
-
-local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
-    local msg = { cmd = "play", clip = clip, ped = hex_handle(ped) }
-    if opts then
-        for k, v in pairs(opts) do
-            msg[k] = v
-        end
-    end
-    pcall(vise.events.emit, POSE_EVENT, msg)
-end
-
 local function pose_stop(ped: string)
     pcall(vise.events.emit, POSE_EVENT, { cmd = "stop", ped = hex_handle(ped) })
 end
@@ -623,7 +744,8 @@ vise.events.on(POSE_STATUS, function(msg: any)
     end
     if msg.cmd == "ready" and not pose.ready then
         pose.ready = true
-        vise.log(TAG .. "pose plugin ready (vi-katana " .. tostring(msg.version or "?") .. ")")
+        pose.trace = msg.trace == "1"
+        vise.log(TAG .. "pose plugin ready (vi-katana " .. tostring(msg.version or "?") .. (if pose.trace then ", blade trace" else "") .. ")")
     elseif msg.cmd == "prepared" and msg.ok == "0" and type(msg.clip) == "string" then
         vise.log(TAG .. "pose clip rejected: " .. msg.clip .. " (" .. tostring(msg.reason or "unknown") .. ")")
     end
@@ -669,24 +791,18 @@ local function melee_active(ped: string): (boolean, string)
     return native or ctrl_attack or ctrl_melee, diag
 end
 
--- Dedicated power/finisher input for graph kits: keyboard R or gamepad Y.
--- Kept separate from the normal attack trigger so every authored normal/power
--- edge is selectable; holding it through a back-context power start charges.
+-- Dedicated heavy/power input (keyboard F6). `vise.input.is_down` accepts
+-- friendly key names; do NOT use is_key_down here (it requires a numeric VK and
+-- throws on strings in VISE 0.7.1, which destabilised the plugin tick).
 local function power_is_down(): boolean
     if vise.input then
-        if vise.input.is_key_down then
-            local ok, down = pcall(vise.input.is_key_down, POWER_KEY)
-            if ok and down == true then
-                return true
-            end
-        end
         if vise.input.is_down then
             local ok, down = pcall(vise.input.is_down, POWER_KEY)
             if ok and down == true then
                 return true
             end
         end
-        if vise.input.pad_is_down then
+        if POWER_PAD and vise.input.pad_is_down then
             local ok, down = pcall(vise.input.pad_is_down, POWER_PAD)
             if ok and down == true then
                 return true
@@ -696,25 +812,9 @@ local function power_is_down(): boolean
     return false
 end
 
--- Default game actions bound to the gamepad heavy button (Y/standard layout).
--- While the Katana is active on foot these are disabled every tick so pressing Y
--- is consumed by the heavy/power attack and cannot also enter/switch/interact.
-local SUPPRESSED_POWER_ACTIONS = {
-    vise.joaat("INPUT_ENTER"),
-    vise.joaat("INPUT_SWITCH_CAMERA"),
-    vise.joaat("INPUT_CONTEXT_Y"),
-    vise.joaat("INPUT_IGNITE"),
-}
-
-local function suppress_power_defaults()
-    for _, action in ipairs(SUPPRESSED_POWER_ACTIONS) do
-        call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, true)
-    end
-end
-
 -- Prop -----------------------------------------------------------------------
 
-local prop = {
+prop = {
     obj = nil,       -- attached custom prop handle
     pending = nil,   -- { x, y, z, h, at }
     attach_ok = false, -- the game confirmed ATTACH_ENTITY_TO_ENTITY on a later tick
@@ -962,7 +1062,8 @@ local S = {
     shop_pending = false, -- purchase grant requested, waiting for ownership
     shop_pending_until = 0.0,
     shop_owned = false,   -- cached carrier ownership for the shop menu label
-    shop_checked = false, -- first-tick ownership probe done
+    shop_checked = false, -- first ownership probe done
+    shop_next_probe = 0.0,
     toast = "",
     toast_t = 0.0,
     logged_attack = false,
@@ -1007,6 +1108,9 @@ local function reset_attack_state()
     S.power_was = false
     S.combo_step = 0
     S.last_attack_end = -99.0
+    trace.hits = 0
+    trace.last = nil
+    trace.damage_dealt = 0
 end
 
 local function cleanup(ped: string?, stop_pose: boolean)
@@ -1274,6 +1378,240 @@ local function finish_attack(ped: string)
     end
 end
 
+-- Blade trace hits ------------------------------------------------------------
+-- The plugin sweeps the blade edge along its real world path inside the armed strike window and
+-- emits one event per new contact. Everything below is value-only native calls (no out-pointers):
+--   * ped hit: optional bonus HP damage (settings.trace_damage; PED::APPLY_DAMAGE_TO_PED also
+--     drives the game's own hit reaction / blood pipeline). 0 = feedback/log only so stock Machete
+--     damage is never doubled.
+--   * world/vehicle/object: optional PTFX (TRACE_FX names must be filled from in-game testing).
+-- Stock Machete damage is left untouched: trace bonus damage stacks only when explicitly enabled.
+
+local function trace_ptfx(asset: string, effect: string, x: number, y: number, z: number, scale: number): boolean
+    if asset == "" or effect == "" then
+        return false
+    end
+    local ah = vise.joaat(asset)
+    local eh = vise.joaat(effect)
+    local okr = call("STREAMING::REQUEST_NAMED_PTFX_ASSET", "u32->", ah)
+    local okl, loaded = call("STREAMING::HAS_NAMED_PTFX_ASSET_LOADED", "u32->b", ah)
+    if not okr or not okl or loaded ~= true then
+        return false
+    end
+    call("GRAPHICS::USE_PARTICLE_FX_ASSET", "u32->", ah)
+    call(
+        "GRAPHICS::_TRIGGER_PARTICLE_FX_NON_LOOPED_AT_COORD",
+        "u32,v3,v3,f32,b,b,b,b,i32->u32",
+        eh,
+        x, y, z,
+        0.0, 0.0, 0.0,
+        scale,
+        false, false, false, false,
+        0
+    )
+    return true
+end
+
+vise.events.on(TRACE_HIT, function(msg: any)
+    if type(msg) ~= "table" or not settings.blade_trace then
+        return
+    end
+    if msg.swing ~= nil and tostring(msg.swing) ~= tostring(trace.seq) then
+        return -- late result from a previous swing
+    end
+    local kind = tostring(msg.kind or "world")
+    local x = tonumber(msg.x) or 0.0
+    local y = tonumber(msg.y) or 0.0
+    local z = tonumber(msg.z) or 0.0
+    local speed = tonumber(msg.speed) or 0.0
+    local damage = 0
+    if kind == "ped" then
+        local target = unhex_handle(type(msg.entity) == "string" and msg.entity or "")
+        if not target or not exists(target) then
+            return
+        end
+        if S.ped and (target == S.ped or not exists(S.ped)) then
+            return
+        end
+        local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", target)
+        if okdead and dead == true then
+            return
+        end
+        damage = math.floor(tonumber(settings.trace_damage) or 0)
+        if damage > 0 and S.ped then
+            call("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32->", target, damage, 1, S.ped, false, CARRIER)
+            trace.damage_dealt += damage
+        end
+        if settings.trace_fx then
+            trace_ptfx(TRACE_FX.ped_asset, TRACE_FX.ped_effect, x, y, z, 1.0)
+        end
+    elseif settings.trace_fx then
+        trace_ptfx(TRACE_FX.world_asset, TRACE_FX.world_effect, x, y, z, 1.0)
+    end
+    trace.hits += 1
+    trace.last = string.format("%s u=%s s=%d v=%.0f", kind, tostring(msg.u or "?"), tonumber(msg.sample) or 0, speed)
+    trace.last_t = S.clock
+    table.insert(trace.hit_marks, {
+        x = x, y = y, z = z,
+        nx = tonumber(msg.nx) or 0.0, ny = tonumber(msg.ny) or 0.0, nz = tonumber(msg.nz) or 0.0,
+        kind = kind, at = S.clock,
+    })
+    if #trace.hit_marks > 32 then
+        table.remove(trace.hit_marks, 1)
+    end
+    if settings.debug_overlay then
+        vise.log(TAG .. string.format(
+            "trace hit %s clip=%s sample=%s u=%s speed=%.1f m/s at (%.2f, %.2f, %.2f) bonus_dmg=%d",
+            kind,
+            tostring(msg.clip or "?"),
+            tostring(msg.sample or "?"),
+            tostring(msg.u or "?"),
+            speed,
+            x, y, z,
+            damage
+        ))
+    end
+end)
+
+-- Tagged blade geometry from the plugin (world points of the 4 edge samples) for
+-- the optional debug draw. Projection happens in tick (never in the HUD callback).
+vise.events.on(TRACE_DEBUG, function(msg: any)
+    if type(msg) ~= "table" then
+        return
+    end
+    if msg.swing ~= nil and tostring(msg.swing) ~= tostring(trace.seq) then
+        return
+    end
+    local cur = msg.cur
+    if type(cur) ~= "table" or #cur < 12 then
+        return
+    end
+    local prev = if type(msg.prev) == "table" and #msg.prev >= 12 then msg.prev else cur
+    trace.debug = {
+        clip = tostring(msg.clip or ""),
+        u = tonumber(msg.u) or 0.0,
+        has_prev = msg.has_prev == true,
+        cur = cur,
+        prev = prev,
+        at = S.clock,
+    }
+end)
+
+local trace_bx, trace_by = buffer.create(8), buffer.create(8)
+
+local function trace_project(x: any, y: any, z: any): (number?, number?)
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        return nil, nil
+    end
+    if x ~= x or y ~= y or z ~= z or x == math.huge or x == -math.huge or y == math.huge or y == -math.huge or z == math.huge or z == -math.huge then
+        return nil, nil
+    end
+    local ok, on = call("GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD", "v3,buf,buf->b", x, y, z, trace_bx, trace_by)
+    if not ok or on ~= true then
+        return nil, nil
+    end
+    local sx, sy = buffer.readf32(trace_bx, 0), buffer.readf32(trace_by, 0)
+    if sx ~= sx or sy ~= sy or sx < -0.3 or sx > 1.3 or sy < -0.3 or sy > 1.3 then
+        return nil, nil
+    end
+    return sx, sy
+end
+
+local function trace_debug_reset()
+    trace.debug = nil
+    trace.hit_marks = {}
+    trace.draw_lines = {}
+end
+
+-- Called once per script tick: project current blade sweep lines and recent hits.
+local function tick_trace_debug()
+    local now = S.clock
+    if not settings.trace_debug then
+        trace.debug = nil
+        trace.hit_marks = {}
+        trace.draw_lines = {}
+        return
+    end
+    local lines = {}
+    local function seg(x1: number, y1: number, x2: number, y2: number, r: number, g: number, b: number, a: number, t: number)
+        lines[#lines + 1] = { x1, y1, x2, y2, r, g, b, a, t }
+    end
+
+    local d = trace.debug
+    if d and now - d.at <= 0.30 then
+        local cur, prev = {}, {}
+        for i = 1, 4 do
+            local o = (i - 1) * 3
+            local cx = tonumber(d.cur[o + 1])
+            local cy = tonumber(d.cur[o + 2])
+            local cz = tonumber(d.cur[o + 3])
+            if cx ~= nil and cy ~= nil and cz ~= nil then
+                local sx, sy = trace_project(cx, cy, cz)
+                if sx then
+                    cur[i] = { sx, sy }
+                end
+            end
+            if d.has_prev then
+                local px = tonumber(d.prev[o + 1])
+                local py = tonumber(d.prev[o + 2])
+                local pz = tonumber(d.prev[o + 3])
+                if px ~= nil and py ~= nil and pz ~= nil then
+                    local sx, sy = trace_project(px, py, pz)
+                    if sx then
+                        prev[i] = { sx, sy }
+                    end
+                end
+            end
+        end
+        -- swept sample paths (cyan/green)
+        if d.has_prev then
+            for i = 1, 4 do
+                if prev[i] and cur[i] then
+                    seg(prev[i][1], prev[i][2], cur[i][1], cur[i][2], 0.20, 0.95, 0.55, 0.85, 2.0)
+                end
+            end
+        end
+        -- current blade edge polyline (yellow) + sample ticks
+        for i = 1, 3 do
+            if cur[i] and cur[i + 1] then
+                seg(cur[i][1], cur[i][2], cur[i + 1][1], cur[i + 1][2], 1.0, 0.85, 0.25, 0.95, 2.5)
+            end
+        end
+        for i = 1, 4 do
+            local c = cur[i]
+            if c then
+                seg(c[1] - 0.004, c[2], c[1] + 0.004, c[2], 1.0, 0.95, 0.50, 1.0, 1.5)
+                seg(c[1], c[2] - 0.004, c[1], c[2] + 0.004, 1.0, 0.95, 0.50, 1.0, 1.5)
+            end
+        end
+    end
+
+    -- hit markers: cross + surface normal, fading over 1.2 s
+    for i = #trace.hit_marks, 1, -1 do
+        local m = trace.hit_marks[i]
+        if now - m.at > 1.2 then
+            table.remove(trace.hit_marks, i)
+        else
+            local sx, sy = trace_project(m.x, m.y, m.z)
+            if sx then
+                local fade = math.max(0.25, 1.0 - (now - m.at) / 1.2)
+                local r, g, b = 1.0, 0.25, 0.20
+                if m.kind ~= "ped" then
+                    r, g, b = 1.0, 0.65, 0.15
+                end
+                seg(sx - 0.007, sy - 0.007, sx + 0.007, sy + 0.007, r, g, b, fade, 2.0)
+                seg(sx - 0.007, sy + 0.007, sx + 0.007, sy - 0.007, r, g, b, fade, 2.0)
+                local nx, ny = trace_project(m.x + m.nx * 0.25, m.y + m.ny * 0.25, m.z + m.nz * 0.25)
+                if nx then
+                    seg(sx, sy, nx, ny, 0.40, 0.75, 1.0, fade, 1.5)
+                end
+            end
+        end
+    end
+
+    trace.draw_lines = lines
+end
+
 local function toast(text: string, seconds: number?)
     S.toast = text
     S.toast_t = seconds or 2.4
@@ -1517,8 +1855,9 @@ end
 -- Resolve the pending purchase grant and cache the initial ownership state for
 -- the menu label. Runs on the tick, never from a menu/event callback.
 local function tick_shop(ped: string)
-    if not S.shop_checked then
+    if not S.shop_checked or (not S.shop_pending and S.clock >= S.shop_next_probe) then
         S.shop_checked = true
+        S.shop_next_probe = S.clock + SHOP_PROBE_INTERVAL
         local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
         if okown then
             set_shop_owned(own == true)
@@ -1660,8 +1999,6 @@ local function tick(dt: number)
         return
     end
 
-    suppress_power_defaults()
-
     local charge_intro_pending = active_kit.mode == "graph" and S.attack and S.attack.kind == "charge_intro"
     if S.attack and S.clock >= S.attack.end_at and not charge_intro_pending then
         finish_attack(ped)
@@ -1692,6 +2029,7 @@ local function tick(dt: number)
     end
 
     sweep_props(S.clock)
+    tick_trace_debug()
 end
 
 -- VISE menu ------------------------------------------------------------------
@@ -1703,6 +2041,9 @@ refresh_labels = function()
         page:set_toggle("adaptive", settings.adaptive_rate)
         page:set_toggle("hud", settings.show_hud)
         page:set_toggle("debug_overlay", settings.debug_overlay)
+        page:set_toggle("blade_trace", settings.blade_trace)
+        page:set_toggle("trace_debug", settings.trace_debug)
+        page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit")
         page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
         page:set_label("moveset_kit", kit_menu_label())
         page:set_label("shop", shop_menu_label())
@@ -1731,7 +2072,7 @@ if MenuBridge then
         page:add_action("shop", shop_menu_label(), string.format("Scripted gun-shop storefront: buy the Katana on the Machete weapon slot for $%d from your wallet (the stock Machete catalog price). Needs Katana mode on, on foot and alive; never charges when you already own it or lack the cash.", SHOP_PRICE), function()
             S.shop_request = true
         end)
-        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 or gamepad Y (directional heavies in bank kits, power graph in Centurion).", function()
+        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graph in Centurion).", function()
             cycle_kit()
         end)
         page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each sword clip to a typical native swing (or your measured swing), clamped 0.25–3×, so the 2H moveset stays in time and starts its next clip smoothly.", settings.adaptive_rate, function(on: boolean)
@@ -1759,9 +2100,40 @@ if MenuBridge then
             toast("Attack debug speed: " .. debug_slow_label(settings.debug_slow))
             vise.log(TAG .. "attack debug speed: " .. debug_slow_label(settings.debug_slow))
         end)
+        page:add_toggle("blade_trace", "Blade trace impacts", "Sweeps the real katana blade during each clip's strike window and reports blade contacts: optional bonus HP damage (with the game's own hit reaction), debug log lines and optional PTFX. OFF leaves the stock Machete hit windows only.", settings.blade_trace, function(on: boolean)
+            settings.blade_trace = on
+            save_settings()
+            refresh_labels()
+            if not on then
+                trace_debug_reset()
+            end
+        end)
+        page:add_toggle("trace_debug", "Show blade trace debug draw", "Draws the live swept blade sample paths (green), current blade edge (yellow) and recent hit markers + surface normals (red/orange) in the world. Off hides only the world lines; hits still log with the animation debug overlay.", settings.trace_debug, function(on: boolean)
+            settings.trace_debug = on
+            save_settings()
+            refresh_labels()
+            if not on then
+                trace_debug_reset()
+            end
+        end)
+        page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = feedback/log only, stock Machete damage unchanged). Runs alongside stock Machete hits, so keep it low or 0 to avoid double damage.", function()
+            local steps = { 0, 5, 10, 15, 25 }
+            local cur = math.floor(tonumber(settings.trace_damage) or 0)
+            local nextv = 0
+            for i = 1, #steps do
+                if steps[i] > cur then
+                    nextv = steps[i]
+                    break
+                end
+            end
+            settings.trace_damage = nextv
+            save_settings()
+            refresh_labels()
+            toast("Trace bonus damage: " .. tostring(nextv) .. " HP")
+        end)
         page:add_action("status", "Log Katana status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
-                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s (%s)",
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s trace=%s trace_draw=%s hits=%d dmg=%d (%s)",
                 tostring(S.active),
                 if prop.obj then "attached" else if prop.pending then "spawning" else "none",
                 tostring(S.weapon_hidden),
@@ -1770,6 +2142,10 @@ if MenuBridge then
                 debug_slow_label(settings.debug_slow),
                 tostring(settings.debug_overlay),
                 active_kit.label,
+                if pose.trace then "plugin" else "unsupported",
+                tostring(settings.trace_debug),
+                trace.hits,
+                trace.damage_dealt,
                 active_kit.id
             ))
         end)
@@ -1816,6 +2192,11 @@ vise.ui.on_hud(function()
     end
     local bottom = vh - vh * 0.06
     local gap = 8
+    if settings.trace_debug and S.active then
+        for _, l in ipairs(trace.draw_lines) do
+            vise.ui.draw_line(l[1] * vw, l[2] * vh, l[3] * vw, l[4] * vh, l[5], l[6], l[7], l[8], l[9])
+        end
+    end
     if settings.show_hud and S.active and S.toast_t <= 0 then
         local sub = if S.attack then "COMBO " .. tostring(S.attack.step + 1) else "RT / LMB attack"
         bottom = draw_chip("KATANA", sub, { 0.86, 0.25, 0.20 }, 0.92, bottom) - gap
@@ -1823,6 +2204,15 @@ vise.ui.on_hud(function()
     if settings.debug_overlay and S.active then
         local title, detail = debug_attack_readout(S.attack, S.clock, settings.debug_slow, active_kit.label)
         bottom = draw_chip(title, detail, { 0.30, 0.72, 0.92 }, 0.94, bottom) - gap
+        if trace.last then
+            bottom = draw_chip(
+                "BLADE TRACE",
+                string.format("hits %d  bonus dmg %d  last %s", trace.hits, trace.damage_dealt, trace.last),
+                { 0.86, 0.45, 0.22 },
+                0.94,
+                bottom
+            ) - gap
+        end
     end
     if S.toast_t > 0 and S.toast ~= "" then
         local a = math.min(1, S.toast_t / 0.25)

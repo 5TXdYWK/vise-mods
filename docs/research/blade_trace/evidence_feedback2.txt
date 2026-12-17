@@ -1,0 +1,44 @@
+### _REQUEST_RAGDOLL_FOR_PED
+  [ped-camera-world-1.0.2.1.md] | `PED::_REQUEST_RAGDOLL_FOR_PED` | `0x54B629567F80CD9A` | `0x04BD49E0` | `verified-medium` | `h,u64->b` | Concrete x64 types resolved for upstream `Any` slot(s): request@+0x10: Any -> u64. |
+  [ped-camera-world-1.0.2.1.md] | `PED::_REQUEST_RAGDOLL_FOR_PED` | `0x54B629567F80CD9A` | `0x04BD49E0` | `h,u64->b` | `verified-medium` | Embedded hash 0x54B629567F80CD9A at 0x144BD4A50; unpacks [rax+0x0]:16B(h,2xqword), [rax+0x10]:u64 -> impl 0x144BE4600 (entity resolve 0x14526E340), ret b (movzx eax,al) -> [rsi+8]. |
+### SET_PED_CAN_RAGDOLL
+  [natives-verified-1.0.2.1.md] | `PED::SET_PED_CAN_RAGDOLL` | `0xA95AB1D54ED7C88F` | `0x04BD83B0` | `h,b->` | Embedded hash 0xA95AB1D54ED7C88F at 0x144BD8415; resolves CPed* via 0x14526E340 + bool toggle [rax+10h] -> calls 0x144BE1B40, void. |
+  [ped-camera-world-1.0.2.1.md] | `PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT` | `0x16F545DA2066C11A` | `0x04BD8330` | `h,b->` | `verified-medium` | Embedded hash 0x16F545DA2066C11A at 0x144BD8395; unpacks [rax+0x0]:16B(h,2xqword), [rax+0x10]:b -> impl 0x144BE1BE0 (entity resolve 0x14526E340), void. |
+### _IS_RAGDOLL_TIMER_ACTIVE_FOR_PED
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x65E43BCA5614451F` | `0x04BD2070` | `PED::_IS_RAGDOLL_TIMER_ACTIVE_FOR_PED` | `h->b` | `0x144BE6CE0` | `rage.tools exe-ghidra-consensus-3` |
+### _SET_PED_RAGDOLL_ON_COLLISION
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x12D28EC456982957` | `0x04BDA460` | `PED::_SET_PED_RAGDOLL_ON_COLLISION` | `h,b->` | `0x144BE02D0` | `verified-descriptive` |
+### _TRIGGER_PED_FLINCH_AT_COORD
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x7021A23EF6E8E590` | `0x04BDC680` | `PED::_TRIGGER_PED_FLINCH_AT_COORD` | `h,v3,i32->` | `0x144BDDD80` | `rage.tools exe-ghidra-consensus` |
+### _REQUEST_PED_FLINCH_AT_ENTITY
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x13CB5954F167AFCE` | `0x04BD4830` | `PED::_REQUEST_PED_FLINCH_AT_ENTITY` | `h,u32,h,f32->` | `0x144BE50F0` | `rage.tools iter2-medium` |
+### TASK_KNOCKED_OUT
+  (no table row)
+### _SET_PED_MELEE_REACTION_FLAG
+  [sweep-ped-entity-player-1.0.2.1.md] | `0xA57AD1B55EB4E1D8` | `0x04BD9E10` | `PED::_SET_PED_MELEE_REACTION_FLAG` | `h,i32->` | `0x144BE05C0` | `rage.tools exe-ghidra-consensus` |
+### SHOOT_SINGLE_BULLET_BETWEEN_COORDS_IGNORE_ENTITY_NEW
+  (no table row)
+### SHOOT_SINGLE_BULLET_BETWEEN_COORDS_IGNORE_ENTITY
+  (no table row)
+### SET_ENTITY_HEALTH
+  [natives-verified-1.0.2.1.md] | `0x3F1794613C2B48AB` | `0x04BC75B0` | `PED::SET_ENTITY_HEALTH` | `PED::_CHANGE_PED_STAMINA` (`h,f32->b`; real `ENTITY::SET_ENTITY_HEALTH` is `0x742054EA53D89812` @ `0x03C13BE0`) |
+  [natives-verified-1.0.2.1.md] | `PED::_CHANGE_PED_STAMINA` | `0x3F1794613C2B48AB` | `0x04BC75B0` | `h,f32->b` | CORRECTION (mislabeled PED::SET_ENTITY_HEALTH in natives.1.0.2.1.json): takes ped handle h + f32 delta ([rax+10h] -> xmm1), returns bool via movzx eax,al; real ENTITY::SET_ENTITY_HEALTH is 0x742054EA53D89812 at 0x03C13BE0; embedded hash 0x3F1794613C2B48AB at 0x144BC7603. |
+  [natives-verified-1.0.2.1.md] | `ENTITY::SET_ENTITY_HEALTH` | `0x742054EA53D89812` | `0x03C13BE0` | `h,i32,h,b,b->` | Embedded hash 0x742054EA53D89812 at 0x143C13C4A (real SET_ENTITY_HEALTH; existing profile mislabeled 0x3F1794613C2B48AB); unpacks entity handle [rax], i32 health [rax+10h], 16-byte instigator handle [rax+18h], bool [rax+28h], bool [rax+30h] -> calls 0x143C273D0, void. |
+### PLAY_SOUND
+  [hud-ui-camera-1.0.2.1.md] | `0x2DD645A598C57886` | `0x044C1DF0` | `AUDIO::PLAY_SOUND` | `rage.tools context+layout` | `(Ped p0, Vector3 p1, BOOL p2, BOOL p3) -> void` | `h,v3,b,b->` | `misattributed_namespace_and_skipped_arg` | Located in HUD/MAP TU at 0x044C1DF0 (between HUD::_PLAY_HUD_MESSAGE_12 and PED::_REACT_TO_PED), NOT AUDIO TU (0x04BFxxxx). Unpacks 16B Ped [rax] + 16B Vector3 [rax+0x10], SKIPS middle cell [rax+0x20] (p2), reads BOOL [rax+0x28] (p3), calls 0x1444F22A0 (resolves CPed* via 0x14526E340 -> 0x1444F2180). |
+  [hud-ui-camera-1.0.2.1.md] | `0x2DD645A598C57886` | `0x044C1DF0` | `AUDIO::PLAY_SOUND` | `h,v3,b,b->` | `0x1444F22A0` | `rage.tools context+layout` | Embedded hash 0x2DD645A598C57886 at 0x1444C1E4A; unpacks [rax+0x0]:16B(h), [rax+0x10]:16B(v3), [rax+0x28]:b (skips +0x20) -> impl 0x1444F22A0, void. |
+  [hud-ui-camera-1.0.2.1.md] | `0xC38393964E7013EC` | `0x04BF71A0` | `AUDIO::_PLAY_SOUND_FROM_SCRIPTED_PED_AMBIENT_SPEECH` | `i32->i32` | `0x144C05A90` | `rage.tools listing-guess` | Embedded hash 0xC38393964E7013EC at 0x144BF71E2; unpacks [rax+0x0]:i32 -> impl 0x144C05A90, ret i32 (cdqe_i32) -> [rsi+8]. |
+### GET_ENTITY_FORWARD_VECTOR
+  [natives-verified-1.0.2.1.md] | `ENTITY::GET_ENTITY_FORWARD_VECTOR` | `0xA44F6468DBED263F` | `0x03C09E60` | `h->v3` | Loads 16-byte handle h; calls 0x145DAB210(&outVec, &h) writing 16-byte v3 to [rsi+8]; embedded hash 0xA44F6468DBED263F at 0x143C09EBA. |
+### IS_PED_DEAD_OR_DYING
+  [natives-verified-1.0.2.1.md] | `PED::IS_PED_DEAD_OR_DYING` | `0x7736AFC7CCE82124` | `0x04BD0030` | `h,b->b` | Embedded hash 0x7736AFC7CCE82124 at 0x144BD007E (3547 calls, arg_cells=3); unpacks vmovups ped handle [rax] (trailing bool slot [rax+10h] ignored by handler) -> calls 0x142144F30, returns bool at [rsi+8]. |
+### GET_ENTITY_HEALTH
+  [natives-verified-1.0.2.1.md] | `ENTITY::GET_ENTITY_HEALTH` | `0x158C3F087DC97878` | `0x03C09F50` | `h->i32` | Embedded hash 0x158C3F087DC97878 at 0x143C09F9D; unpacks vmovups handle [rax] -> calls 0x145DAB190, returns i32 health (cdqe) at [rsi+8]. |
+### HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY
+  [sweep-ped-entity-player-1.0.2.1.md] | `0xEEBC537984918413` | `0x03C0D1A0` | `ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY` | `h,h,b,b->b` | `0x1420844C0` | `corroborated` |
+  [sweep-ped-entity-player-1.0.2.1.md] | `0xA82B4234B92EEF97` | `0x04BCECD0` | `ENTITY::_HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY_RECENTLY` | `h,h,i32,f32->b` | `0x144BE8A80` | `rage.tools exe-ghidra-medium` |
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x887F389DDD2CD743` | `0x03C0D110` | `ENTITY::_HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY_WITH_DAMAGE_TYPE` | `h,h,i32,i32,b,b->b` | `0x143C2D5B0` | `rage.tools exe-behaviour-medium` |
+### GET_PED_LAST_DAMAGE_BONE
+  [sweep-ped-entity-player-1.0.2.1.md] | `0x42615B6328A69F09` | `0x04BDCFE0` | `PED::GET_PED_LAST_DAMAGE_BONE` | `h,u64->b` | `0x144BDD7A0` | `corroborated` |
+### IS_PED_RAGDOLL
+  [natives-verified-1.0.2.1.md] | `PED::IS_PED_RAGDOLL` | `0xA7E3A4AAB81B1688` | `0x04BD1410` | `h->b` | Embedded hash 0xA7E3A4AAB81B1688 at 0x144BD145E; unpacks vmovups ped handle [rax] -> calls 0x142144A90, returns bool at [rsi+8]. |

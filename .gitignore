@@ -14,6 +14,7 @@ __pycache__/
 VI-Katana/build/*
 !VI-Katana/build/build.cmd
 VI-Katana/tests/*.exe
+VI-Katana/*.obj
 
 # OS / editor
 .DS_Store

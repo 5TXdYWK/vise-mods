@@ -22,6 +22,7 @@
 #include <vise.hpp>
 
 #include "pose_core.hpp"
+#include "trace_core.hpp"
 
 #include <windows.h>
 
@@ -41,6 +42,7 @@
 namespace {
 
 using namespace vip;
+using namespace vktrace;
 
 // ---- game build 1.0.2.1 ------------------------------------------------------------------------
 constexpr uint64_t kEvalPoseRva = 0x04DA5740u;
@@ -62,7 +64,34 @@ constexpr uint64_t kNatGetEntityForward = 0xA44F6468DBED263Full;
 constexpr uint64_t kNatSetEntityCoordsNoOffset = 0x53E25C7ADC65CCAEull;
 constexpr uint64_t kNatIsPedInAnyVehicle = 0xE2DA35F466854298ull;
 constexpr uint64_t kNatGetEntityHeightAboveGround = 0x5F709C16F2C4A451ull; // h,b->f32
+// Blade trace (all hashes from VISE profiles/natives.1.0.2.1.json, disassembly-verified):
+constexpr uint64_t kNatGetOffsetFromEntityInWorld = 0x4F1ED7B7E7660CD7ull; // h,v3->v3
+constexpr uint64_t kNatStartSyncLosProbe = 0x5CE1AA79C886F927ull;           // v3,v3,i32,h,i32->i32
+constexpr uint64_t kNatGetShapeTestResult = 0xAEF704E212175383ull;           // i32,ptr,ptr,ptr,ptr,b->u32
+constexpr uint64_t kNatGetEntityType = 0x5B994B1F68096953ull;               // h->u32 (1 ped, 2 vehicle, 3 object)
+constexpr int kTraceSamples = vktrace::kSamples;
+constexpr int kTraceMaxEventsPerWindow = vktrace::kMaxEventsPerWindow;
+using TraceVec3 = vktrace::Vec3w;
 
+// ---- blade trace: config + per-window runtime (script tick thread only) ----------------------------
+struct TraceSlot {
+    // config (armed by the controller on `play`)
+    std::string clip;
+    std::string swing;
+    std::vector<std::pair<float, float>> win; // clip-progress fraction intervals
+    uint8_t prop[16]{};
+    bool has_prop = false;
+    // runtime (script tick thread only)
+    bool in_window = false;
+    bool prev_valid = false;
+    vise::Vec3 prev[kTraceSamples]{};
+    std::vector<std::string> hit_keys; // per-window dedupe keys (entity bytes or world cell)
+    int events = 0;
+    double last_wall = 0.0;
+    int probes = 0;
+    int hits = 0;
+    int windows = 0;
+};
 struct GameFn {
     uint64_t rva;
     uint8_t start[10];
@@ -207,6 +236,7 @@ struct Plugin {
     BoneIndexFn* bone_index = nullptr;
     ParentOfFn* parent_of = nullptr;
     Slot slots[kSlots];
+    TraceSlot trace[kSlots];
     std::atomic<int> slot_hi{0};
     std::vector<Active*> retired;
     std::map<std::string, std::shared_ptr<const Clip>> clips;
@@ -216,6 +246,7 @@ struct Plugin {
     std::atomic<int> cloth_resets{0};
     std::atomic<int> npc_cloth_hits{0};
     bool motion_warned = false; // native invoke failure logged once (root motion)
+    bool trace_warned = false;  // native invoke failure logged once (blade trace)
 };
 Plugin g;
 
@@ -1726,25 +1757,25 @@ Slot* slot_of(const uint8_t handle[16])
     return nullptr;
 }
 
-void play(const std::string& clip_name, const uint8_t handle[16], bool from_loop, float blend_override, float rate_override)
+Slot* play(const std::string& clip_name, const uint8_t handle[16], bool from_loop, float blend_override, float rate_override)
 {
     for (char c : clip_name)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
             plog(VISE_LOG_WARN, "vi-katana: bad clip name");
-            return;
+            return nullptr;
         }
     std::string err;
     std::shared_ptr<const Clip> clip = get_clip(clip_name, err);
     if (!clip) {
         plog(VISE_LOG_WARN, "vi-katana: %s: %s", clip_name.c_str(), err.c_str());
         status(std::string(R"({"cmd":"prepared","ok":"0","ped":")") + hex_of(handle) + R"(","clip":")" + clip_name + R"("})");
-        return;
+        return nullptr;
     }
     void* ped = seh_handle_to_entity(g.handle_to_entity, handle);
     void* state = ped ? seh_ped_skeleton(g.ped_skeleton, ped) : nullptr;
     if (!is_valid_ptr(state)) {
         status(std::string(R"({"cmd":"prepared","ok":"0","reason":"no_skel","ped":")") + hex_of(handle) + R"(","clip":")" + clip_name + R"("})");
-        return;
+        return nullptr;
     }
     Slot* sl = slot_of(handle);
     if (!sl) {
@@ -1757,7 +1788,7 @@ void play(const std::string& clip_name, const uint8_t handle[16], bool from_loop
     }
     if (!sl) {
         status(std::string(R"({"cmd":"prepared","ok":"0","reason":"full","ped":")") + hex_of(handle) + R"(","clip":")" + clip_name + R"("})");
-        return;
+        return nullptr;
     }
     auto* a = new Active();
     a->clip_ref = clip;
@@ -1815,6 +1846,7 @@ void play(const std::string& clip_name, const uint8_t handle[16], bool from_loop
         g.slot_hi.store(index + 1, std::memory_order_release);
     plog(VISE_LOG_INFO, "vi-katana: play %s (%u frames, %d of %zu bones found)", clip_name.c_str(), clip->frames, found,
          clip->entries.size());
+    return sl;
 }
 
 void stop_slot(Slot& sl)
@@ -1826,12 +1858,268 @@ void stop_slot(Slot& sl)
     }
 }
 
+// ---- blade trace: arming + per-tick trace --------------------------------------------------------
+
+void clear_trace(Slot* sl)
+{
+    if (!sl)
+        return;
+    g.trace[sl - g.slots] = TraceSlot{};
+}
+
+void arm_trace(Slot* sl, std::string_view json)
+{
+    if (!sl)
+        return;
+    TraceSlot& ts = g.trace[sl - g.slots];
+    ts = TraceSlot{};
+    const std::string tr = json_str(json, "trace");
+    uint8_t propb[16];
+    if (tr.empty() || !parse_handle(json_str(json, "prop"), propb))
+        return;
+    if (!vktrace::parse_windows(tr, ts.win))
+        return;
+    std::memcpy(ts.prop, propb, 16);
+    ts.has_prop = true;
+    ts.clip = json_str(json, "clip");
+    ts.swing = json_str(json, "swing");
+    plog(VISE_LOG_INFO, "vi-katana: trace armed %s swing=%s (%zu interval(s))", ts.clip.c_str(), ts.swing.c_str(), ts.win.size());
+}
+
+bool native_push_ptr(vise::NativeCall& c, const void* p)
+{
+    if (c.ctx.arg_count >= VISE_NATIVE_MAX_ARGS)
+        return false;
+    c.ctx.args[c.ctx.arg_count++] = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(p));
+    return true;
+}
+
+void trace_emit(TraceSlot& ts, const Active* a, int sample, const char* kind, const vise::NativeHandle& ent,
+                const TraceVec3& p, const TraceVec3& n, float speed, float u)
+{
+    char enthex[33]{};
+    if (ent.valid()) {
+        static const char* digits = "0123456789abcdef";
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&ent);
+        for (int i = 0; i < 16; ++i) {
+            enthex[2 * i] = digits[b[i] >> 4];
+            enthex[2 * i + 1] = digits[b[i] & 15];
+        }
+    }
+    char buf[640];
+    std::snprintf(buf, sizeof(buf),
+                  R"({"cmd":"hit","swing":"%s","clip":"%s","kind":"%s","entity":"%s","x":%.3f,"y":%.3f,"z":%.3f,"nx":%.3f,"ny":%.3f,"nz":%.3f,"sample":%d,"u":%.4f,"speed":%.1f})",
+                  ts.swing.c_str(), a->clip_name.c_str(), kind, enthex, p.x, p.y, p.z, n.x, n.y, n.z, sample, u, speed);
+    g.host.emit_event("vi_katana:trace_hit", buf, VISE_EVENT_EMIT_NONE);
+}
+
+void trace_debug_emit(const TraceSlot& ts, const Active* a, float u, const vise::Vec3 cur[], const vise::Vec3 prev[],
+                      bool has_prev)
+{
+    char num[32];
+    std::string s;
+    s.reserve(768);
+    s += R"({"cmd":"debug","swing":")";
+    s += ts.swing;
+    s += R"(","clip":")";
+    s += a->clip_name;
+    s += R"(","u":)";
+    std::snprintf(num, sizeof(num), "%.4f", u);
+    s += num;
+    s += R"(,"has_prev":)";
+    s += has_prev ? "true" : "false";
+    const auto coord = [](const vise::Vec3& v, int j) { return j == 0 ? v.x : (j == 1 ? v.y : v.z); };
+    s += R"(,"prev":[)";
+    for (int i = 0; i < kTraceSamples; ++i) {
+        if (i)
+            s += ',';
+        for (int j = 0; j < 3; ++j) {
+            if (j)
+                s += ',';
+            std::snprintf(num, sizeof(num), "%.4f", coord(prev[i], j));
+            s += num;
+        }
+    }
+    s += R"(],"cur":[)";
+    for (int i = 0; i < kTraceSamples; ++i) {
+        if (i)
+            s += ',';
+        for (int j = 0; j < 3; ++j) {
+            if (j)
+                s += ',';
+            std::snprintf(num, sizeof(num), "%.4f", coord(cur[i], j));
+            s += num;
+        }
+    }
+    s += "]}";
+    g.host.emit_event("vi_katana:trace_debug", std::string_view(s), VISE_EVENT_EMIT_NONE);
+}
+
+void tick_trace(Slot& sl, int index)
+{
+    TraceSlot& ts = g.trace[index];
+    Active* a = sl.cur.load(std::memory_order_acquire);
+    const auto reset_run = [&ts]() {
+        ts.in_window = false;
+        ts.prev_valid = false;
+        ts.last_wall = 0.0;
+    };
+    if (ts.win.empty() || !ts.has_prop || !a || !a->clip) {
+        reset_run();
+        return;
+    }
+    if (a->t_stop.load(std::memory_order_acquire) > 0.0 || a->finished.load(std::memory_order_acquire) ||
+        a->prep.load(std::memory_order_acquire) != 1) {
+        reset_run();
+        return;
+    }
+    if (!g.host.has_natives())
+        return;
+    const float fps = a->clip->fps > 0.0f ? a->clip->fps : 30.0f;
+    const float clip_t = static_cast<float>(std::fmax(0.0, a->anim_t_pub.load(std::memory_order_relaxed)));
+    const float u = vktrace::clip_progress(clip_t, a->clip->frames, fps);
+    if (!vktrace::window_active(ts.win, u)) {
+        reset_run();
+        return;
+    }
+    if (!ts.in_window) {
+        ts.in_window = true;
+        ts.prev_valid = false;
+        ts.hit_keys.clear();
+        ts.events = 0;
+        ts.probes = 0;
+        ts.hits = 0;
+        ts.windows++;
+    }
+    vise::NativeHandle prop{}; std::memcpy(&prop, ts.prop, 16);
+    vise::NativeHandle self{}; std::memcpy(&self, a->handle, 16);
+    {
+        // the prop can be deleted (weapon swap, cleanup) while a clip is still blending out:
+        // never query the transform of a dead entity handle
+        vise::NativeCall ec;
+        ec.push_handle(prop);
+        if (g.host.invoke_native(kNatDoesEntityExist, ec) != VISE_OK || !ec.return_bool(0)) {
+            ts.prev_valid = false;
+            return;
+        }
+    }
+    vise::Vec3 cur[kTraceSamples];
+    for (int i = 0; i < kTraceSamples; ++i) {
+        vise::NativeCall c;
+        c.push_handle(prop);
+        c.push_vec3(vise::Vec3{vktrace::kBladeSamples[i][0], vktrace::kBladeSamples[i][1], vktrace::kBladeSamples[i][2]});
+        if (g.host.invoke_native(kNatGetOffsetFromEntityInWorld, c) != VISE_OK) {
+            ts.prev_valid = false;
+            return;
+        }
+        cur[i] = c.return_vec3();
+        if (!std::isfinite(cur[i].x) || !std::isfinite(cur[i].y) || !std::isfinite(cur[i].z)) {
+            ts.prev_valid = false;
+            return;
+        }
+    }
+    const double now = now_s();
+    if (!ts.prev_valid) {
+        // first tick inside a window only seeds the previous blade pose (never sweep from stale data)
+        for (int i = 0; i < kTraceSamples; ++i)
+            ts.prev[i] = cur[i];
+        ts.prev_valid = true;
+        ts.last_wall = now;
+        trace_debug_emit(ts, a, u, cur, ts.prev, false);
+        return;
+    }
+    const double dt_wall = ts.last_wall > 0.0 ? now - ts.last_wall : 0.016;
+    ts.last_wall = now;
+    trace_debug_emit(ts, a, u, cur, ts.prev, true);
+    for (int i = 0; i < kTraceSamples; ++i) {
+        const vise::Vec3 from = ts.prev[i];
+        ts.prev[i] = cur[i];
+        const float dx = cur[i].x - from.x, dy = cur[i].y - from.y, dz = cur[i].z - from.z;
+        const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(len > 0.0001f))
+            continue;
+        vise::NativeCall sc;
+        sc.push_vec3(from);
+        sc.push_vec3(cur[i]);
+        sc.push_i32(-1);      // collision flags: all (VISE sdk World::raycast default)
+        sc.push_handle(self); // ignore the swinging ped
+        sc.push_i32(4);       // options (VISE sdk World::raycast default)
+        ts.probes++;
+        if (g.host.invoke_native(kNatStartSyncLosProbe, sc) != VISE_OK) {
+            if (!g.trace_warned) {
+                g.trace_warned = true;
+                plog(VISE_LOG_WARN, "vi-katana: blade trace: shape test start failed");
+            }
+            continue;
+        }
+        const int32_t shape = sc.return_i32(0);
+        if (shape == 0)
+            continue;
+        int32_t hit = 0;
+        TraceVec3 coords{}, normal{};
+        vise::NativeHandle ent{};
+        vise::NativeCall rc;
+        rc.push_i32(shape);
+        native_push_ptr(rc, &hit);
+        native_push_ptr(rc, &coords);
+        native_push_ptr(rc, &normal);
+        native_push_ptr(rc, &ent);
+        rc.push_bool(false);
+        if (g.host.invoke_native(kNatGetShapeTestResult, rc) != VISE_OK)
+            continue;
+        if (rc.return_u32(0) != 2u || hit == 0)
+            continue;
+        if (ent.valid() && (ent == self || ent == prop))
+            continue;
+        std::string key;
+        if (ent.valid()) {
+            key.assign(reinterpret_cast<const char*>(&ent), 16);
+        } else {
+            char kb[64];
+            std::snprintf(kb, sizeof(kb), "w%.1f,%.1f,%.1f", coords.x * 2.0f, coords.y * 2.0f, coords.z * 2.0f);
+            key = kb;
+        }
+        bool seen = false;
+        for (const auto& k : ts.hit_keys)
+            if (k == key) {
+                seen = true;
+                break;
+            }
+        if (seen)
+            continue;
+        const char* kind = "world";
+        uint32_t et = 0;
+        if (ent.valid()) {
+            vise::NativeCall tc;
+            tc.push_handle(ent);
+            if (g.host.invoke_native(kNatGetEntityType, tc) == VISE_OK)
+                et = tc.return_u32(0);
+            kind = et == 1 ? "ped" : et == 2 ? "vehicle" : "object";
+            if (et == 1 || et == 2) {
+                vise::NativeCall dc;
+                dc.push_handle(ent);
+                if (g.host.invoke_native(kNatIsEntityDead, dc) == VISE_OK && dc.return_bool(0)) {
+                    ts.hit_keys.push_back(key); // ignore corpses for the rest of this window
+                    continue;
+                }
+            }
+        }
+        if (ts.events >= kTraceMaxEventsPerWindow)
+            break;
+        ts.hit_keys.push_back(key);
+        ts.hits++;
+        ts.events++;
+        const float speed = static_cast<float>(len / std::fmax(0.004, dt_wall));
+        trace_emit(ts, a, i, kind, ent, coords, normal, speed, u);
+    }
+}
+
 void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
 {
     const std::string_view json(payload.data ? payload.data : "", payload.len);
     const std::string cmd = json_str(json, "cmd");
     if (cmd == "hello") {
-        status(R"({"cmd":"ready","version":"1.0.0"})");
+        status(R"({"cmd":"ready","version":"1.1.0","trace":"1"})");
         return;
     }
     if (cmd == "play") {
@@ -1839,9 +2127,10 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
         if (parse_handle(json_str(json, "ped"), handle)) {
             const std::string bs = json_str(json, "blend");
             const std::string rs = json_str(json, "rate");
-            play(json_str(json, "clip"), handle, json_str(json, "loop") == "1",
-                 bs.empty() ? 0.0f : std::strtof(bs.c_str(), nullptr),
-                 rs.empty() ? 0.0f : std::strtof(rs.c_str(), nullptr));
+            Slot* sl = play(json_str(json, "clip"), handle, json_str(json, "loop") == "1",
+                            bs.empty() ? 0.0f : std::strtof(bs.c_str(), nullptr),
+                            rs.empty() ? 0.0f : std::strtof(rs.c_str(), nullptr));
+            arm_trace(sl, json);
         }
         return;
     }
@@ -1861,11 +2150,15 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
     if (cmd == "stop") {
         uint8_t handle[16];
         if (parse_handle(json_str(json, "ped"), handle)) {
-            if (Slot* sl = slot_of(handle))
+            if (Slot* sl = slot_of(handle)) {
                 stop_slot(*sl);
+                clear_trace(sl);
+            }
         } else {
-            for (Slot& sl : g.slots)
+            for (Slot& sl : g.slots) {
                 stop_slot(sl);
+                clear_trace(&sl);
+            }
         }
         return;
     }
@@ -2139,6 +2432,7 @@ void VISE_CALL on_tick(void*, double)
     for (int i = 0; i < kSlots; ++i) {
         tick_slot(g.slots[i], i);
         tick_root_motion(g.slots[i]);
+        tick_trace(g.slots[i], i);
         if (g.slots[i].cur.load(std::memory_order_relaxed))
             new_hi = i + 1;
     }

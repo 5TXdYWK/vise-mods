@@ -81,7 +81,7 @@ local BASE: { [string]: any } = {
     granted = true,
     show_hud = true,
     adaptive_rate = false,
-    attack_rate = 0.5,
+    attack_rate = 1.0,
     combo_gap = 0.85,
     debug_overlay = true,
     debug_slow = 1.0,
@@ -374,7 +374,7 @@ T.test("adaptive sync excludes the charge intro while normal attack rate stays a
     still()
     start_hold("normal")
     T.equal(last_play().clip, "cent_attack1")
-    T.equal(last_play().rate, "2.667", "normal graph clips adapt to the 0.75 s default swing")
+    T.equal(last_play().rate, "1.333", "normal graph clips adapt to the 0.75 s default swing then apply the 0.5x kit speed")
     release("normal")
     T.wait(100)
 
@@ -383,7 +383,7 @@ T.test("adaptive sync excludes the charge intro while normal attack rate stays a
     T.hold("F6")
     T.wait(100)
     T.equal(last_play().clip, "cent_chargeintro")
-    T.equal(last_play().rate, "1.000", "charge intro plays at authored speed, not adaptive")
+    T.equal(last_play().rate, "0.500", "charge intro plays at authored speed (x0.5 kit speed), not adaptive")
     T.release("F6")
     T.wait(100)
 end)

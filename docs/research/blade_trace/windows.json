@@ -1,0 +1,1021 @@
+{
+ "katana_attack_right": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.35,
+    0.45
+   ]
+  ],
+  "trace_str": "0.3500:0.4500",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackright"
+ },
+ "katana_attack_left": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.3667,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.3667:0.4333",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackLeft"
+ },
+ "katana_attack_power": {
+  "dur": 2.1333,
+  "frames": 65,
+  "trace": [
+   [
+    0.3281,
+    0.5312
+   ]
+  ],
+  "trace_str": "0.3281:0.5312",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackpower"
+ },
+ "katana_attack_power_forward": {
+  "dur": 1.6667,
+  "frames": 51,
+  "trace": [
+   [
+    0.64,
+    0.72
+   ]
+  ],
+  "trace_str": "0.6400:0.7200",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackpowerforward"
+ },
+ "katana_attack_power_left": {
+  "dur": 2.3333,
+  "frames": 71,
+  "trace": [
+   [
+    0.4286,
+    0.5
+   ]
+  ],
+  "trace_str": "0.4286:0.5000",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackpowerleft"
+ },
+ "katana_attack_power_right": {
+  "dur": 2.3333,
+  "frames": 71,
+  "trace": [
+   [
+    0.4857,
+    0.5429
+   ]
+  ],
+  "trace_str": "0.4857:0.5429",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_attackpowerright"
+ },
+ "katana_attack_sprint": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.35,
+    0.45
+   ]
+  ],
+  "trace_str": "0.3500:0.4500",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runfwdattackright"
+ },
+ "katana_attack_run_forward_left": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.3833,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.3833:0.4333",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runfwdattackleft"
+ },
+ "katana_attack_run_back_left": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.3667,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.3667:0.4333",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runbwdattackleft"
+ },
+ "katana_attack_run_back_right": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.35,
+    0.45
+   ]
+  ],
+  "trace_str": "0.3500:0.4500",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runbwdattackright"
+ },
+ "katana_attack_run_left_left": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.3667,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.3667:0.4333",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runleftattackleft"
+ },
+ "katana_attack_run_left_right": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.35,
+    0.45
+   ]
+  ],
+  "trace_str": "0.3500:0.4500",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runleftattackright"
+ },
+ "katana_attack_run_right_left": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.3667,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.3667:0.4333",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runrightattackleft"
+ },
+ "katana_attack_run_right_right": {
+  "dur": 2.0,
+  "frames": 61,
+  "trace": [
+   [
+    0.35,
+    0.45
+   ]
+  ],
+  "trace_str": "0.3500:0.4500",
+  "auth_window": [],
+  "hits": [],
+  "source": "2hm_runrightattackrt"
+ },
+ "katana_kos_attack1": {
+  "dur": 2.1667,
+  "frames": 66,
+  "trace": [
+   [
+    0.0923,
+    0.2308
+   ]
+  ],
+  "trace_str": "0.0923:0.2308",
+  "auth_window": [
+   [
+    0.1385,
+    0.2308
+   ]
+  ],
+  "hits": [
+   0.1846
+  ],
+  "source": "mco_attack1"
+ },
+ "katana_kos_attack2": {
+  "dur": 1.6667,
+  "frames": 51,
+  "trace": [
+   [
+    0.18,
+    0.32
+   ]
+  ],
+  "trace_str": "0.1800:0.3200",
+  "auth_window": [
+   [
+    0.18,
+    0.3
+   ]
+  ],
+  "hits": [
+   0.21
+  ],
+  "source": "mco_attack2"
+ },
+ "katana_kos_attack3": {
+  "dur": 1.7667,
+  "frames": 54,
+  "trace": [
+   [
+    0.1698,
+    0.5094
+   ]
+  ],
+  "trace_str": "0.1698:0.5094",
+  "auth_window": [
+   [
+    0.1698,
+    0.5094
+   ]
+  ],
+  "hits": [
+   0.1981
+  ],
+  "source": "mco_attack3"
+ },
+ "katana_kos_power1": {
+  "dur": 1.7333,
+  "frames": 53,
+  "trace": [
+   [
+    0.2885,
+    0.8885
+   ]
+  ],
+  "trace_str": "0.2885:0.8885",
+  "auth_window": [
+   [
+    0.2885,
+    0.9231
+   ]
+  ],
+  "hits": [
+   0.2308
+  ],
+  "source": "mco_powerattack1"
+ },
+ "katana_kos_power2": {
+  "dur": 1.6667,
+  "frames": 51,
+  "trace": [
+   [
+    0.24,
+    0.78
+   ]
+  ],
+  "trace_str": "0.2400:0.7800",
+  "auth_window": [
+   [
+    0.24,
+    0.72
+   ]
+  ],
+  "hits": [
+   0.24
+  ],
+  "source": "mco_powerattack2"
+ },
+ "katana_kos_power3": {
+  "dur": 1.8333,
+  "frames": 56,
+  "trace": [
+   [
+    0.1455,
+    0.6545
+   ]
+  ],
+  "trace_str": "0.1455:0.6545",
+  "auth_window": [
+   [
+    0.2182,
+    0.6545
+   ]
+  ],
+  "hits": [
+   0.2182
+  ],
+  "source": "mco_powerattack3"
+ },
+ "katana_kos_power4": {
+  "dur": 1.5,
+  "frames": 46,
+  "trace": [
+   [
+    0.2,
+    0.5333
+   ],
+   [
+    0.7778,
+    0.8667
+   ]
+  ],
+  "trace_str": "0.2000:0.5333;0.7778:0.8667",
+  "auth_window": [
+   [
+    0.2,
+    0.5333
+   ]
+  ],
+  "hits": [
+   0.1333
+  ],
+  "source": "mco_powerattack4"
+ },
+ "katana_kos_power5": {
+  "dur": 1.7667,
+  "frames": 54,
+  "trace": [
+   [
+    0.1698,
+    0.566
+   ]
+  ],
+  "trace_str": "0.1698:0.5660",
+  "auth_window": [
+   [
+    0.1698,
+    0.566
+   ]
+  ],
+  "hits": [
+   0.1132
+  ],
+  "source": "mco_powerattack5"
+ },
+ "cent_attack1": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3
+   ]
+  ],
+  "trace_str": "0.1167:0.3000",
+  "auth_window": [
+   [
+    0.1167,
+    0.2875
+   ]
+  ],
+  "hits": [
+   0.2542
+  ],
+  "source": "8071010_mco_attack1"
+ },
+ "cent_attack2": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1167:0.3333",
+  "auth_window": [
+   [
+    0.1167,
+    0.3275
+   ]
+  ],
+  "hits": [
+   0.2942
+  ],
+  "source": "8071010_mco_attack2"
+ },
+ "cent_attack3": {
+  "dur": 1.8333,
+  "frames": 55,
+  "trace": [
+   [
+    0.1273,
+    0.3273
+   ]
+  ],
+  "trace_str": "0.1273:0.3273",
+  "auth_window": [
+   [
+    0.1273,
+    0.3182
+   ]
+  ],
+  "hits": [
+   0.2818
+  ],
+  "source": "8071010_mco_attack3"
+ },
+ "cent_attack4": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1167:0.3333",
+  "auth_window": [
+   [
+    0.1167,
+    0.3275
+   ]
+  ],
+  "hits": [
+   0.2942
+  ],
+  "source": "8071010_mco_attack4"
+ },
+ "cent_attack5": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3
+   ]
+  ],
+  "trace_str": "0.1167:0.3000",
+  "auth_window": [
+   [
+    0.1167,
+    0.2875
+   ]
+  ],
+  "hits": [
+   0.2542
+  ],
+  "source": "8071010_mco_attack5"
+ },
+ "cent_attack6": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1167:0.3333",
+  "auth_window": [
+   [
+    0.1167,
+    0.3275
+   ]
+  ],
+  "hits": [
+   0.2942
+  ],
+  "source": "8071010_mco_attack6"
+ },
+ "cent_attack7": {
+  "dur": 2.3,
+  "frames": 69,
+  "trace": [
+   [
+    0.1014,
+    0.3913
+   ]
+  ],
+  "trace_str": "0.1014:0.3913",
+  "auth_window": [
+   [
+    0.1014,
+    0.3804
+   ]
+  ],
+  "hits": [
+   0.3514
+  ],
+  "source": "8071010_mco_attack7"
+ },
+ "cent_attack8": {
+  "dur": 2.3,
+  "frames": 69,
+  "trace": [
+   [
+    0.1014,
+    0.3913
+   ]
+  ],
+  "trace_str": "0.1014:0.3913",
+  "auth_window": [
+   [
+    0.1014,
+    0.3804
+   ]
+  ],
+  "hits": [
+   0.3514
+  ],
+  "source": "8071010_mco_attack8"
+ },
+ "cent_attack9": {
+  "dur": 1.8333,
+  "frames": 55,
+  "trace": [
+   [
+    0.1273,
+    0.3273
+   ]
+  ],
+  "trace_str": "0.1273:0.3273",
+  "auth_window": [
+   [
+    0.1273,
+    0.3136
+   ]
+  ],
+  "hits": [
+   0.2773
+  ],
+  "source": "8071010_mco_attack9"
+ },
+ "cent_attack10": {
+  "dur": 1.8333,
+  "frames": 55,
+  "trace": [
+   [
+    0.1273,
+    0.2364
+   ]
+  ],
+  "trace_str": "0.1273:0.2364",
+  "auth_window": [
+   [
+    0.1273,
+    0.2209
+   ]
+  ],
+  "hits": [
+   0.1845
+  ],
+  "source": "8071010_mco_attack10"
+ },
+ "cent_attack11": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1167,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1167:0.3333",
+  "auth_window": [
+   [
+    0.1167,
+    0.3275
+   ]
+  ],
+  "hits": [
+   0.2942
+  ],
+  "source": "8071010_mco_attack11"
+ },
+ "cent_powerattack1": {
+  "dur": 2.1333,
+  "frames": 64,
+  "trace": [
+   [
+    0.1094,
+    0.3125
+   ]
+  ],
+  "trace_str": "0.1094:0.3125",
+  "auth_window": [
+   [
+    0.1094,
+    0.2734
+   ]
+  ],
+  "hits": [
+   0.2422
+  ],
+  "source": "8071010_mco_powerattack1"
+ },
+ "cent_powerattack2": {
+  "dur": 2.4333,
+  "frames": 73,
+  "trace": [
+   [
+    0.1027,
+    0.4795
+   ]
+  ],
+  "trace_str": "0.1027:0.4795",
+  "auth_window": [
+   [
+    0.1027,
+    0.4795
+   ]
+  ],
+  "hits": [
+   0.3425,
+   0.4521
+  ],
+  "source": "8071010_mco_powerattack2"
+ },
+ "cent_powerattack3": {
+  "dur": 2.1667,
+  "frames": 65,
+  "trace": [
+   [
+    0.0923,
+    0.2923
+   ]
+  ],
+  "trace_str": "0.0923:0.2923",
+  "auth_window": [
+   [
+    0.0923,
+    0.2769
+   ]
+  ],
+  "hits": [
+   0.2462
+  ],
+  "source": "8071010_mco_powerattack3"
+ },
+ "cent_powerattack4": {
+  "dur": 1.8,
+  "frames": 54,
+  "trace": [
+   [
+    0.1111,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1111:0.3333",
+  "auth_window": [
+   [
+    0.1111,
+    0.3333
+   ]
+  ],
+  "hits": [
+   0.2963
+  ],
+  "source": "8071010_mco_powerattack4"
+ },
+ "cent_powerattack5": {
+  "dur": 2.1667,
+  "frames": 65,
+  "trace": [
+   [
+    0.0923,
+    0.2923
+   ]
+  ],
+  "trace_str": "0.0923:0.2923",
+  "auth_window": [
+   [
+    0.0923,
+    0.2769
+   ]
+  ],
+  "hits": [
+   0.2462
+  ],
+  "source": "8071010_mco_powerattack5"
+ },
+ "cent_powerattack6": {
+  "dur": 1.8,
+  "frames": 54,
+  "trace": [
+   [
+    0.1111,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1111:0.3333",
+  "auth_window": [
+   [
+    0.1111,
+    0.3333
+   ]
+  ],
+  "hits": [
+   0.2963
+  ],
+  "source": "8071010_mco_powerattack6"
+ },
+ "cent_powerattack7": {
+  "dur": 2.3667,
+  "frames": 71,
+  "trace": [
+   [
+    0.0775,
+    0.2254
+   ]
+  ],
+  "trace_str": "0.0775:0.2254",
+  "auth_window": [
+   [
+    0.0775,
+    0.2169
+   ]
+  ],
+  "hits": [
+   0.1887
+  ],
+  "source": "8071010_mco_powerattack7"
+ },
+ "cent_powerattack8": {
+  "dur": 2.3,
+  "frames": 69,
+  "trace": [
+   [
+    0.1087,
+    0.2899
+   ]
+  ],
+  "trace_str": "0.1087:0.2899",
+  "auth_window": [
+   [
+    0.1087,
+    0.2536
+   ]
+  ],
+  "hits": [
+   0.2246
+  ],
+  "source": "8071010_mco_powerattack8"
+ },
+ "cent_powerattack9": {
+  "dur": 2.5667,
+  "frames": 77,
+  "trace": [
+   [
+    0.0974,
+    0.4286
+   ]
+  ],
+  "trace_str": "0.0974:0.4286",
+  "auth_window": [
+   [
+    0.0974,
+    0.4286
+   ]
+  ],
+  "hits": [
+   0.2987,
+   0.4026
+  ],
+  "source": "8071010_mco_powerattack9"
+ },
+ "cent_powerattack10": {
+  "dur": 2.4333,
+  "frames": 73,
+  "trace": [
+   [
+    0.1027,
+    0.4795
+   ]
+  ],
+  "trace_str": "0.1027:0.4795",
+  "auth_window": [
+   [
+    0.1027,
+    0.4795
+   ]
+  ],
+  "hits": [
+   0.3425,
+   0.4521
+  ],
+  "source": "8071010_mco_powerattack10"
+ },
+ "cent_powerattackloop1": {
+  "dur": 25.4,
+  "frames": 762,
+  "trace": [],
+  "trace_str": "",
+  "auth_window": [],
+  "hits": [],
+  "source": "8071010_MCO_PowerAttackLoop1"
+ },
+ "cent_powerattackoutro1": {
+  "dur": 1.3667,
+  "frames": 41,
+  "trace": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "trace_str": "0.1829:0.3780",
+  "auth_window": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "hits": [
+   0.3293
+  ],
+  "source": "8071010_MCO_PowerAttackOutro1"
+ },
+ "cent_sprintattack": {
+  "dur": 1.9,
+  "frames": 57,
+  "trace": [
+   [
+    0.1228,
+    0.3333
+   ]
+  ],
+  "trace_str": "0.1228:0.3333",
+  "auth_window": [
+   [
+    0.1228,
+    0.3333
+   ]
+  ],
+  "hits": [
+   0.2982
+  ],
+  "source": "8071010_MCO_SprintAttack"
+ },
+ "cent_powerattack1_forward": {
+  "dur": 1.5667,
+  "frames": 47,
+  "trace": [
+   [
+    0.1489,
+    0.5106
+   ]
+  ],
+  "trace_str": "0.1489:0.5106",
+  "auth_window": [
+   [
+    0.1489,
+    0.5106
+   ]
+  ],
+  "hits": [
+   0.4681
+  ],
+  "source": "8071011_mco_powerattack1"
+ },
+ "cent_attack_dir_right": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1,
+    0.4333
+   ]
+  ],
+  "trace_str": "0.1000:0.4333",
+  "auth_window": [
+   [
+    0.1,
+    0.4333
+   ]
+  ],
+  "hits": [
+   0.4
+  ],
+  "source": "8071012_mco_attack1"
+ },
+ "cent_attack_dir_back": {
+  "dur": 2.6333,
+  "frames": 79,
+  "trace": [
+   [
+    0.0759,
+    0.4146
+   ]
+  ],
+  "trace_str": "0.0759:0.4146",
+  "auth_window": [
+   [
+    0.0759,
+    0.4146
+   ]
+  ],
+  "hits": [
+   0.3892
+  ],
+  "source": "8071013_mco_attack1"
+ },
+ "cent_attack_dir_left": {
+  "dur": 2.0,
+  "frames": 60,
+  "trace": [
+   [
+    0.1,
+    0.45
+   ]
+  ],
+  "trace_str": "0.1000:0.4500",
+  "auth_window": [
+   [
+    0.1,
+    0.4333
+   ]
+  ],
+  "hits": [
+   0.4
+  ],
+  "source": "8071014_mco_attack1"
+ },
+ "cent_chargeintro": {
+  "dur": 0.4,
+  "frames": 12,
+  "trace": [],
+  "trace_str": "",
+  "auth_window": [],
+  "hits": [],
+  "source": "8071013_mco_powerattack1"
+ },
+ "cent_outro_charge1": {
+  "dur": 1.3667,
+  "frames": 41,
+  "trace": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "trace_str": "0.1829:0.3780",
+  "auth_window": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "hits": [
+   0.3293
+  ],
+  "source": "8071015_MCO_PowerAttackOutro1"
+ },
+ "cent_outro_charge2": {
+  "dur": 1.3667,
+  "frames": 41,
+  "trace": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "trace_str": "0.1829:0.3780",
+  "auth_window": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "hits": [
+   0.3293
+  ],
+  "source": "8071016_MCO_PowerAttackOutro1"
+ },
+ "cent_outro_charge3": {
+  "dur": 1.3667,
+  "frames": 41,
+  "trace": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "trace_str": "0.1829:0.3780",
+  "auth_window": [
+   [
+    0.1829,
+    0.378
+   ]
+  ],
+  "hits": [
+   0.3293
+  ],
+  "source": "8071017_MCO_PowerAttackOutro1"
+ }
+}

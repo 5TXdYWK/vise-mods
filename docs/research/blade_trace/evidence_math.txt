@@ -1,0 +1,12 @@
+### _LINE_INTERSECTS_CAPSULE
+  (no table row)
+### _LINE_INTERSECTS_BOX
+  (no table row)
+### _DOES_RAY_INTERSECT_SPHERE
+  [graphics-script-tasks-1.0.2.1.md] | `MISC::_DOES_RAY_INTERSECT_SPHERE` | `0x76517B4F83CD27C4` | `0x03E83ED0` | `v3,v3,v3,f32,u64,u64,u64->b` | `rage.tools exe-ghidra-medium` | 7 | `0x143EB6110` | Embedded hash 0x76517B4F83CD27C4 at 0x143E83F3C (cmp [rcx+10h],0 + js); unpacks +0x0 v3(16B), +0x10 v3(16B), +0x20 v3(16B), +0x30 f32(vmovss), +0x38 u64(xmm-pair-ptr), +0x40 u64(xmm-pair-ptr), +0x48 u64(q64) -> calls 0x143EB6110, returns movzx bool to [rsi+8]. |
+### _LINE_INTERSECTS_TRIANGLE
+  (no table row)
+### GET_RATIO_OF_CLOSEST_POINT_ON_LINE
+  (no table row)
+### GET_CLOSEST_POINT_ON_LINE
+  (no table row)

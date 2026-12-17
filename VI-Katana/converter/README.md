@@ -112,4 +112,4 @@ python -I tools\test_katana_pbr.py
 python -I tools\package_katana.py                                 # dist\VI-Katana-v1.0.zip
 ```
 
-Offline Luau tests: `python -I tools\run_katana_tests.py --runner <vise-mod-test.exe> --lib <VISE scripts/lib> --natives <natives.1.0.2.1.json>` (60 checks in 12 files).
+Offline Luau tests: `python -I tools\run_katana_tests.py --runner <vise-mod-test.exe> --lib <VISE scripts/lib> --natives <natives.1.0.2.1.json>` (73 checks in 14 files).
