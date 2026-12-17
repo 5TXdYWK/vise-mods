@@ -1288,10 +1288,10 @@ local SFX_DIR = "vi_katana/sounds/"
 local SFX_NEAR = 2.5 -- metres: full gain
 local SFX_FAR = 32.0 -- metres: silent from here
 local SFX_GAIN = {
-    swing = 0.40,
-    heavy = 0.52,
-    flesh = 0.62,
-    world = 0.52,
+    swing = 0.12, -- 30% of the previous 0.40 default
+    heavy = 0.156, -- 30% of 0.52
+    flesh = 0.186, -- 30% of 0.62
+    world = 0.156, -- 30% of 0.52
 }
 local SFX_EVENT = "vi_katana:sfx" -- cue event for listeners/tests (audio playback is local)
 

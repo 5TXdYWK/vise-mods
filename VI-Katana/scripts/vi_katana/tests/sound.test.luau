@@ -136,7 +136,7 @@ T.test("default katana set plays the small katana swing on normal attacks and th
     local s = sfx_sent[#sfx_sent]
     T.truthy(s ~= nil and s.cmd == "play", "normal swing should emit a sound")
     T.truthy(in_pool(s.name, "pentapox/katana_small_", 1, 5), "normal swing uses the katana small pool: " .. tostring(s.name))
-    T.equal(s.vol, "0.40")
+    T.equal(s.vol, "0.12")
     T.equal(s.x, "10.00")
     T.equal(s.y, "20.00")
     T.equal(s.z, "31.10") -- player coords + 1.1 m blade height
@@ -153,7 +153,7 @@ T.test("default katana set plays the small katana swing on normal attacks and th
     s = sfx_sent[#sfx_sent]
     T.truthy(s ~= nil and s.cmd == "play", "heavy swing should emit a sound")
     T.truthy(in_pool(s.name, "pentapox/katana_swing_", 1, 4), "heavy swing uses the katana big pool: " .. tostring(s.name))
-    T.equal(s.vol, "0.52")
+    T.equal(s.vol, "0.16")
     T.wait(SWING_WAIT)
 end)
 
@@ -228,7 +228,7 @@ T.test("blade trace hits play flesh/world impact sounds from the selected set an
     vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "ped", TARGET_HEX))
     T.equal(#sfx_sent, 1, "ped trace hit should emit one impact sound")
     T.truthy(in_pool(sfx_sent[1].name, "blade1h/flesh_", 1, 11), "ped hit uses the katana set flesh pool: " .. tostring(sfx_sent[1].name))
-    T.equal(sfx_sent[1].vol, "0.62")
+    T.equal(sfx_sent[1].vol, "0.19")
     T.equal(sfx_sent[1].x, "11.00")
     T.equal(sfx_sent[1].y, "20.50")
     T.equal(sfx_sent[1].z, "31.00")
@@ -344,7 +344,7 @@ T.test("sounds play in-world: active ticks feed the camera to the listener and t
     T.equal(s.x, "50.00")
     T.equal(s.y, "60.00")
     T.equal(s.z, "6.10")
-    T.equal(s.vol, "0.40")
+    T.equal(s.vol, "0.12")
     melee(false)
     T.wait(SWING_WAIT)
     T.fake("ENTITY::GET_ENTITY_COORDS", "v3", { 10.0, 20.0, 30.0 })
