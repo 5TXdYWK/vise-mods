@@ -11,7 +11,7 @@ A collection of mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXdYWK/V
 | [vise-speedometer](vise-speedometer/) | Usable | Need for Speed: Underground 2 style speedometer cluster. |
 | [vise-nemesis](vise-nemesis/) | Usable | Enemies you spare can come back with a name, a grudge and helpers. They level up, use better guns and remember you between saves. |
 | [living-world](living-world/) | **Abandoned** | Unfinished living-world and nemesis layer. Abandoned and not usable. |
-| [VI-Katana](VI-Katana/) | Usable; live PBR / root-motion / chain tuning ongoing | Standalone katana sword mode: pose-override plugin, Luau controller, 54 converted clips in three moveset kits, blade-trace hits, scripted shop/storefront, selectable swing/impact sound sets, streamed katana prop and runtime PBR textures (`texswap.asi`). |
+| [VI-Katana](VI-Katana/) | Usable; live PBR / root-motion / chain tuning ongoing | Standalone katana sword mode + melee pack runtime: pose-override plugin, Luau controller, 54 converted clips in three kits, blade-trace hits, scripted shop, selectable swing/impact sounds, streamed prop and runtime PBR textures (`texswap.asi`). Pack API v2 adds registerable weapon profiles (carrier, prop model(s), attach, trace profile), bank/graph kits and per-weapon sound sets — see [VI-Katana/docs/MELEE_PACKS.md](VI-Katana/docs/MELEE_PACKS.md). |
 
 ## Install
 

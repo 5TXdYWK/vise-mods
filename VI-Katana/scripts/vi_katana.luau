@@ -25,6 +25,9 @@ end
 
 local TAG = "[VI Katana] "
 local STORAGE_KEY = "vi_katana"
+local KATANA_ID = "katana"
+local BUILTIN_OWNER = "builtin"
+local MAX_TRACE_SAMPLES = 32
 local CARRIER = 0xED6E6008 -- weaponspec_melee_machete_default: the native melee carrier
 local WALLET = 0x96F2DE61 -- PATHSET_PLAYER_CURRENCY bucket read/debited by VISE::_ADD_CASH
 local SHOP_PRICE = 50 -- catalog_price_sp CURRENCY_CASH price for the Machete carrier
@@ -78,6 +81,7 @@ local DEBUG_SLOW_STEPS = { 1.0, 0.5, 0.25 }
 local KITS = {
     {
         id = "katana_2h",
+        weapon = "katana",
         label = "2H Katana",
         description = "Converted 2H katana attacks: neutral slashes, directional run cuts and a sprint opener.",
         clip_defs = {
@@ -115,6 +119,7 @@ local KITS = {
     },
     {
         id = "king_of_swords",
+        weapon = "katana",
         label = "King of Swords",
         description = "MCO combo kit: 1-2-3 slashes, power1 opener, and power2-5 finishers routed by movement direction.",
         rate_scale = 0.5, -- authored speed feels right at half of the adaptive-fit rate
@@ -153,6 +158,7 @@ local KITS = {
     },
     {
         id = "centurion_mco",
+        weapon = "katana",
         label = "For Honor - Centurion (MCO)",
         description = "MCO chain moveset: normal and power combo graphs, directional slashes, sprint opener, and back-power charge attack. Power: F6 / pad Y.",
         rate_scale = 0.5, -- authored speed feels right at half of the adaptive-fit rate
@@ -282,8 +288,11 @@ local KITS = {
 }
 
 local KIT_BY_ID = {}
+local KIT_OWNER = {}
 for _, k in ipairs(KITS) do
+    k.weapon = k.weapon or KATANA_ID
     KIT_BY_ID[k.id] = k
+    KIT_OWNER[k.id] = BUILTIN_OWNER
 end
 local DEFAULT_KIT = KITS[1].id
 
@@ -418,39 +427,47 @@ local SFX_SPEAR_FLESH = {
 local SOUND_SETS = {
     {
         id = "katana",
+        weapon = "katana",
         label = "Katana (Pentapox)",
         swing = SFX_KATANA_SMALL, heavy = SFX_KATANA_SWING,
         flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
     },
     {
         id = "blade1h",
+        weapon = "katana",
         label = "Blade 1H (Immersive Sounds)",
         swing = SFX_BLADE1H_SWING, heavy = SFX_BLADE1H_SWING,
         flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
     },
     {
         id = "blade2h",
+        weapon = "katana",
         label = "Blade 2H (Immersive Sounds)",
         swing = SFX_BLADE2H_SWING, heavy = SFX_BLADE2H_SWING,
         flesh = SFX_BLADE2H_FLESH, world = SFX_BLADE2H_WORLD,
     },
     {
         id = "rapier",
+        weapon = "katana",
         label = "Rapier (Pentapox)",
         swing = SFX_RAPIER, heavy = SFX_RAPIER,
         flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
     },
     {
         id = "spear",
+        weapon = "katana",
         label = "Spear (Pentapox)",
         swing = SFX_SPEAR_SWING, heavy = SFX_SPEAR_SWING,
         flesh = SFX_SPEAR_FLESH, world = SFX_BLADE1H_WORLD,
     },
-    { id = "off", label = "Off (game default only)", swing = {}, heavy = {}, flesh = {}, world = {} },
+    { id = "off", weapon = "*", label = "Off (game default only)", swing = {}, heavy = {}, flesh = {}, world = {} },
 }
 local SOUND_SET_BY_ID = {}
+local SOUND_SET_OWNER = {}
 for _, s in ipairs(SOUND_SETS) do
     SOUND_SET_BY_ID[s.id] = s
+    SOUND_SET_OWNER[s.id] = BUILTIN_OWNER
+    s.weapon = s.weapon or KATANA_ID
 end
 local DEFAULT_SOUND_SET = "katana"
 
@@ -459,21 +476,70 @@ local DEFAULT_SOUND_SET = "katana"
 -- or run selects its directional attack.
 local MOVE_MIN = 1.0
 
--- Hand attachment. Bone-local metres and degrees for ATTACH_ENTITY_TO_ENTITY,
--- tuned in game; the sword's grip sits at the prop model origin (+Y blade).
-local HAND_BONE = "SKEL_R_Hand"
-local HAND_POS = { 0.0, 0.0, 0.0 }
-local HAND_ROT = { 0.0, 0.0, 0.0 }
--- Streamed prop model name. The katana is cloned from the action-camera donor
--- as a new model (mods/stream/addon/vi_katana_prop.zdr) with its archetype added
--- to a stock-file override (mods/stream/am_electronics.ztyp).
-local PROP_MODELS = { "vi_katana_prop" }
+-- Trace profiles ---------------------------------------------------------------
+-- Named prop-local blade edge samples (metres: origin at grip, blade +Y, edge +X).
+-- A weapon profile references one by id (or `trace = false` / no profile = no trace).
+-- Packs register their own under a unique id; the plugin accepts 1..32 samples per play.
+local DEFAULT_TRACE_PROFILE = "katana_blade"
+local TRACE_PROFILES = {
+    katana_blade = {
+        label = "Katana cutting edge",
+        samples = {
+            { 0.0180, 0.2800, 0.0004 }, -- just above the guard
+            { 0.0193, 0.3364, 0.0008 },
+            { 0.0244, 0.4385, 0.0012 },
+            { 0.0313, 0.5410, 0.0014 },
+            { 0.0406, 0.6400, 0.0016 },
+            { 0.0515, 0.7390, 0.0018 },
+            { 0.0624, 0.8230, 0.0020 },
+            { 0.0694, 0.8718, 0.0020 },
+            { 0.0704, 0.8925, 0.0020 }, -- tip
+        },
+    },
+}
+local TRACE_PROFILE_OWNER = { katana_blade = BUILTIN_OWNER }
+
+-- Weapon profiles --------------------------------------------------------------
+-- One entry per melee weapon mode: native carrier weapon hash, streamed prop model(s),
+-- hand attachment and blade trace profile. Built-in katana first; packs register more
+-- through the "vi_katana:weapon" / "vi_katana:register_pack" events.
+--
+-- Hand attachment is bone-local metres/degrees for ATTACH_ENTITY_TO_ENTITY. The prop
+-- model space is origin at the grip, +Y blade, cutting edge on -X (thin side; +X spine),
+-- flats +-Z. Right-hand bone frame from the live hand_diag bind measurements: +X toward
+-- the fingers/palm, +Y toward the thumb/index side (knuckle row spans y +0.023..-0.022),
+-- -Z palmar (thumb sits at z~-0.017). The handle lies along Y; the grip origin sits
+-- mid-palm (x=0.05 m from the wrist-side hand bone origin, 2.4 cm on the -Z palm side).
+-- Rotating 180 deg about Y turns the model's -X cutting edge to +X (knuckle/forward
+-- side); with zero rotation it faces -X, back toward the wrist.
+local WEAPONS = {
+    {
+        id = KATANA_ID,
+        label = "Katana",
+        carrier = CARRIER,
+        carrier_label = "Machete",
+        description = "Sword weapon on the Machete slot with custom model, converted attack clips and blade trace.",
+        prop_models = { "vi_katana_prop" },
+        attach = { bone = "SKEL_R_Hand", pos = { 0.05, 0.0, -0.024 }, rot = { 0.0, 180.0, 0.0 } },
+        trace_profile = DEFAULT_TRACE_PROFILE,
+        default_kit = DEFAULT_KIT,
+        default_sound_set = DEFAULT_SOUND_SET,
+        price = SHOP_PRICE,
+        wallet = WALLET,
+    },
+}
+local WEAPON_BY_ID = {}
+local WEAPON_OWNER = {}
+for _, w in ipairs(WEAPONS) do
+    WEAPON_BY_ID[w.id] = w
+    WEAPON_OWNER[w.id] = BUILTIN_OWNER
+end
 
 local DEFAULTS = {
     enabled = true,
     auto_grant = true,
-    granted = false, -- a Katana was granted once already
-    purchased = false, -- a Katana was bought from the scripted shop
+    granted = false, -- the active weapon's carrier was granted once already
+    purchased = false, -- the active weapon's carrier was bought from the scripted shop
     show_hud = true,
     adaptive_rate = true,
     attack_rate = 1.0,
@@ -481,7 +547,7 @@ local DEFAULTS = {
     debug_overlay = false, -- draw the animation debug readout and log each clip start
     debug_slow = 1.0, -- debug slow-mo multiplier on the attack playback rate
     moveset_kit = DEFAULT_KIT,
-    blade_trace = true, -- trace the real katana blade across each whole swing (needs vi-katana trace support)
+    blade_trace = true, -- sweep the active weapon blade across each whole swing (needs trace profile + plugin support)
     trace_hit_damage = 25, -- melee HP applied to a ped per new blade-trace contact (0 = trace deals no damage)
     trace_damage = 0, -- extra bonus HP stacked on each ped blade contact (0 = none)
     trace_fx = false, -- optional PTFX burst on blade contacts (needs TRACE_FX asset/effect names)
@@ -489,7 +555,28 @@ local DEFAULTS = {
     gore = true, -- blood/injury packs + blood-by-zone + bleeding wound on ped trace hits
     gore_head_explode = true, -- explode the head when a trace hit is lethal (PED::EXPLODE_PED_HEAD)
     sound_set = DEFAULT_SOUND_SET, -- swing/impact sound set id (see SOUND_SETS)
+    active_weapon = KATANA_ID, -- selected weapon profile id (menu cycles registered weapons)
+    weapon_prefs = {}, -- per-weapon overrides for external profiles: [weapon_id] = { key = value }
 }
+
+-- Per-weapon preference keys (katana keeps using the legacy top-level fields above).
+local PER_WEAPON_KEYS = {
+    moveset_kit = true, sound_set = true, trace_hit_damage = true, trace_damage = true,
+    gore = true, gore_head_explode = true, granted = true, purchased = true,
+}
+
+local function valid_pref_value(key: string, value: any): boolean
+    if key == "moveset_kit" or key == "sound_set" then
+        return type(value) == "string" and value ~= ""
+    end
+    if key == "trace_hit_damage" or key == "trace_damage" then
+        return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+    end
+    if key == "gore" or key == "gore_head_explode" or key == "granted" or key == "purchased" then
+        return type(value) == "boolean"
+    end
+    return false
+end
 
 local settings = {}
 for k, v in pairs(DEFAULTS) do
@@ -505,17 +592,110 @@ do
         end
     end
 end
+if type(settings.weapon_prefs) ~= "table" then
+    settings.weapon_prefs = {}
+end
+for wid, prefs in pairs(settings.weapon_prefs) do
+    if type(wid) ~= "string" or type(prefs) ~= "table" then
+        settings.weapon_prefs[wid] = nil
+    else
+        for k, v in pairs(prefs) do
+            if not PER_WEAPON_KEYS[k] or not valid_pref_value(k, v) then
+                prefs[k] = nil
+            end
+        end
+    end
+end
+
+-- Remember unknown saved ids (e.g. a pack that registers a few ticks after this script) and
+-- apply them when that pack/kit/sound set/weapon registers; otherwise fall back cleanly.
+local pending_kit_id: string? = nil
+local pending_sound_id: string? = nil
+local pending_weapon_id: string? = nil
+
 if type(settings.moveset_kit) ~= "string" or not KIT_BY_ID[settings.moveset_kit] then
+    if type(settings.moveset_kit) == "string" and settings.moveset_kit ~= "" then
+        pending_kit_id = settings.moveset_kit
+    end
     settings.moveset_kit = DEFAULT_KIT
 end
 if type(settings.sound_set) ~= "string" or not SOUND_SET_BY_ID[settings.sound_set] then
+    if type(settings.sound_set) == "string" and settings.sound_set ~= "" then
+        pending_sound_id = settings.sound_set
+    end
     settings.sound_set = DEFAULT_SOUND_SET
 end
-local active_kit = KIT_BY_ID[settings.moveset_kit]
+if type(settings.active_weapon) ~= "string" or not WEAPON_BY_ID[settings.active_weapon] then
+    if type(settings.active_weapon) == "string" and settings.active_weapon ~= "" then
+        pending_weapon_id = settings.active_weapon
+    end
+    settings.active_weapon = KATANA_ID
+end
+local active_weapon = WEAPON_BY_ID[settings.active_weapon] or WEAPON_BY_ID[KATANA_ID]
 
 local function save_settings()
     pcall(vise.storage.set, STORAGE_KEY, settings)
 end
+
+local function weapon_kits(w: any): { any }
+    local out = {}
+    for _, k in ipairs(KITS) do
+        if (k.weapon or KATANA_ID) == w.id then
+            out[#out + 1] = k
+        end
+    end
+    return out
+end
+
+local function weapon_pref_get(key: string): any
+    local w = active_weapon
+    if w.id == KATANA_ID and PER_WEAPON_KEYS[key] then
+        return settings[key]
+    end
+    local prefs = settings.weapon_prefs[w.id]
+    if type(prefs) == "table" and prefs[key] ~= nil and valid_pref_value(key, prefs[key]) then
+        return prefs[key]
+    end
+    if key == "moveset_kit" then
+        return w.default_kit
+    elseif key == "sound_set" then
+        return w.default_sound_set or "off"
+    end
+    if type(w.defaults) == "table" and w.defaults[key] ~= nil and valid_pref_value(key, w.defaults[key]) then
+        return w.defaults[key]
+    end
+    return DEFAULTS[key]
+end
+
+local function weapon_pref_set(key: string, value: any)
+    if active_weapon.id == KATANA_ID and PER_WEAPON_KEYS[key] then
+        settings[key] = value
+    else
+        local prefs = settings.weapon_prefs[active_weapon.id]
+        if type(prefs) ~= "table" then
+            prefs = {}
+            settings.weapon_prefs[active_weapon.id] = prefs
+        end
+        prefs[key] = value
+    end
+    save_settings()
+end
+
+local active_kit: any = nil
+
+local function resolve_active_kit()
+    local wanted = weapon_pref_get("moveset_kit")
+    local k = if type(wanted) == "string" then KIT_BY_ID[wanted] else nil
+    if not k or (k.weapon or KATANA_ID) ~= active_weapon.id then
+        if k == nil and type(wanted) == "string" and wanted ~= "" then
+            pending_kit_id = wanted
+        end
+        local list = weapon_kits(active_weapon)
+        k = list[1] or KIT_BY_ID[DEFAULT_KIT]
+    end
+    active_kit = k
+end
+resolve_active_kit()
 
 local function clamp(v: number, lo: number, hi: number): number
     return math.max(lo, math.min(hi, v))
@@ -892,7 +1072,63 @@ end
 
 local prop: any = nil -- forward declaration: pose_play reads prop.obj to arm blade tracing
 
-local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
+-- Serialize the active weapon's trace profile into the plugin's `trace_samples` payload
+-- ("x,y,z;x,y,z;..." prop-local metres). nil = this weapon has no usable trace profile.
+local function active_trace_samples(): string?
+    local w = active_weapon
+    if not w or type(w.trace_profile) ~= "string" then
+        return nil
+    end
+    local profile = TRACE_PROFILES[w.trace_profile]
+    if type(profile) ~= "table" or type(profile.samples) ~= "table" then
+        return nil
+    end
+    local n = #profile.samples
+    if n < 1 or n > MAX_TRACE_SAMPLES then
+        return nil
+    end
+    local parts = {}
+    for i = 1, n do
+        local p = profile.samples[i]
+        if type(p) ~= "table" then
+            return nil
+        end
+        local x, y, z = tonumber(p[1]), tonumber(p[2]), tonumber(p[3])
+        if not x or not y or not z or x ~= x or y ~= y or z ~= z
+            or x == math.huge or x == -math.huge or y == math.huge or y == -math.huge
+            or z == math.huge or z == -math.huge then
+            return nil
+        end
+        parts[#parts + 1] = string.format("%.4f,%.4f,%.4f", x, y, z)
+    end
+    return table.concat(parts, ";")
+end
+
+-- Per-clip trace opt-out: a clip def may set `trace = false`; charge wind-up/loop
+-- clips never trace, while charge outros trace their whole charged swing.
+local function trace_clip_allowed(def: any): boolean
+    if type(def) ~= "table" then
+        return true
+    end
+    if def.trace == false then
+        return false
+    end
+    return def.kind ~= "charge_intro" and def.kind ~= "charge_loop"
+end
+
+-- Heavy/power/charge/sprint swings lower the speed curve for trace dismemberment.
+local function trace_clip_power(def: any): boolean
+    if type(def) ~= "table" then
+        return false
+    end
+    if def.kind == "power" or def.kind == "charge_outro" or def.kind == "sprint" then
+        return true
+    end
+    local clip = tostring(def.clip or "")
+    return string.find(clip, "power") ~= nil or string.find(clip, "sprint") ~= nil or string.find(clip, "outro_charge") ~= nil
+end
+
+local function pose_play(ped: string, clip: string, opts: { [string]: string }?, trace_def: any?)
     local msg = { cmd = "play", clip = clip, ped = hex_handle(ped) }
     if opts then
         for k, v in pairs(opts) do
@@ -900,11 +1136,14 @@ local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
         end
     end
     trace.seq += 1
-    local window = TRACE_WINDOWS[clip]
-    if window and settings.blade_trace and prop and prop.obj then
+    local samples = if settings.blade_trace and trace_clip_allowed(trace_def) then active_trace_samples() else nil
+    if samples and prop and prop.obj then
         msg.trace = TRACE_FULL_SPAN
         msg.prop = hex_handle(prop.obj)
         msg.swing = tostring(trace.seq)
+        msg.trace_samples = samples
+        msg.gore = if weapon_pref_get("gore") then "1" else "0"
+        msg.power = if trace_clip_power(trace_def) then "1" else "0"
         trace.hits = 0
         trace.damage_dealt = 0
     end
@@ -947,7 +1186,7 @@ end)
 -- Weapon ---------------------------------------------------------------------
 
 local function carrier_owned(ped: string): boolean
-    local ok, r = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+    local ok, r = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, active_weapon.carrier, 0, false)
     return ok and r == true
 end
 
@@ -960,7 +1199,7 @@ local function current_weapon(ped: string): number?
 end
 
 local function grant_carrier(ped: string): boolean
-    local ok, accepted = call("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32->i32", ped, CARRIER, 1)
+    local ok, accepted = call("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32->i32", ped, active_weapon.carrier, 1)
     return ok and accepted ~= 0 and accepted ~= false
 end
 
@@ -1022,7 +1261,8 @@ prop = {
 }
 
 local function valid_model()
-    for _, name in ipairs(PROP_MODELS) do
+    local models = active_weapon.prop_models or {}
+    for _, name in ipairs(models) do
         local h = vise.mm3_64(name)
         local ok, valid = call("STREAMING::IS_MODEL_VALID", "u64->b", h)
         if ok and valid == true then
@@ -1065,7 +1305,7 @@ end
 local function request_prop(ped: string, clock: number)
     local _, h = valid_model()
     if not h then
-        local key = PROP_MODELS[1] or "prop"
+        local key = (active_weapon.prop_models and active_weapon.prop_models[1]) or "prop"
         if not prop.noise[key] then
             prop.noise[key] = true
             vise.log(TAG .. "prop model '" .. key .. "' is not streamed yet; stock weapon stays visible")
@@ -1092,7 +1332,11 @@ end
 -- this only submits the pin; tick_prop checks IS_ENTITY_ATTACHED_TO_ENTITY once
 -- it has settled (about 0.10 s later) before the stock weapon is hidden.
 local function attach_prop(ped: string, obj: string, clock: number): boolean
-    local okb, bone = call("PED::GET_PED_BONE_INDEX", "h,u32->i32", ped, vise.joaat(HAND_BONE))
+    local attach = active_weapon.attach or {}
+    local bone_name = attach.bone or "SKEL_R_Hand"
+    local pos = attach.pos or { 0.0, 0.0, 0.0 }
+    local rot = attach.rot or { 0.0, 0.0, 0.0 }
+    local okb, bone = call("PED::GET_PED_BONE_INDEX", "h,u32->i32", ped, vise.joaat(bone_name))
     if not okb or type(bone) ~= "number" or bone < 0 then
         prop.retry_at = clock + 0.25
         return false
@@ -1104,12 +1348,12 @@ local function attach_prop(ped: string, obj: string, clock: number): boolean
         obj,
         ped,
         bone,
-        HAND_POS[1],
-        HAND_POS[2],
-        HAND_POS[3],
-        math.rad(HAND_ROT[1]),
-        math.rad(HAND_ROT[2]),
-        math.rad(HAND_ROT[3]),
+        pos[1],
+        pos[2],
+        pos[3],
+        math.rad(rot[1]),
+        math.rad(rot[2]),
+        math.rad(rot[3]),
         false,
         false,
         false,
@@ -1153,7 +1397,7 @@ local function tick_prop(ped: string, want: boolean, clock: number): boolean
                     prop.pin_tries = 0
                     if not prop.attached_once then
                         prop.attached_once = true
-                        vise.log(TAG .. "katana prop attached to " .. HAND_BONE)
+                        vise.log(TAG .. string.lower(active_weapon.label) .. " prop attached to " .. tostring((active_weapon.attach or {}).bone or "SKEL_R_Hand"))
                     end
                 elseif prop.pin_tries >= 3 then
                     delete_object(prop.obj)
@@ -1260,6 +1504,11 @@ local S = {
     toast = "",
     toast_t = 0.0,
     logged_attack = false,
+    dmg_zeroed = false, -- stock carrier outgoing damage currently zeroed while weapon is active
+    dmg_zeroed_ped = nil :: string?, -- player ped whose stock damage modifiers are zeroed
+    stock_disabled = false, -- stock carrier melee mechanics currently suppressed
+    stock_disabled_ped = nil :: string?, -- player ped whose stock melee is suppressed
+    next_stock_disable_t = 0.0, -- re-assert time (engine clears some melee disable bits itself)
 }
 
 -- Sound effects (swing whooshes + impact hits) ---------------------------------
@@ -1274,8 +1523,36 @@ local sfx = {
     impact_sent = 0,
 }
 
+local function sound_set_available(s: any): boolean
+    if type(s) ~= "table" then
+        return false
+    end
+    local w = s.weapon or KATANA_ID
+    return w == "*" or w == active_weapon.id
+end
+
+local function available_sound_sets(): { any }
+    local out = {}
+    for _, s in ipairs(SOUND_SETS) do
+        if sound_set_available(s) then
+            out[#out + 1] = s
+        end
+    end
+    return out
+end
+
 local function sound_set(): any
-    return SOUND_SET_BY_ID[settings.sound_set] or SOUND_SET_BY_ID[DEFAULT_SOUND_SET]
+    local id = weapon_pref_get("sound_set")
+    local s = if type(id) == "string" then SOUND_SET_BY_ID[id] else nil
+    if s and sound_set_available(s) then
+        return s
+    end
+    local d = active_weapon.default_sound_set
+    local ds = if type(d) == "string" then SOUND_SET_BY_ID[d] else nil
+    if ds and sound_set_available(ds) then
+        return ds
+    end
+    return SOUND_SET_BY_ID["off"]
 end
 
 local function sound_set_menu_label(): string
@@ -1374,7 +1651,77 @@ local function reset_attack_state()
     trace.damage_dealt = 0
 end
 
+-- Stock carrier damage neutralisation ------------------------------------------
+-- While a pack weapon mode is active the player's outgoing carrier damage is multiplied by 0
+-- (PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON for the active carrier hash and
+-- PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE for MELEE = 2), so the donor weapon's hit
+-- detection cannot hurt anyone; only blade-trace contacts deal damage. The trace handler
+-- briefly restores both multipliers to 1.0 around its APPLY_DAMAGE_TO_PED call.
+local DMG_TYPE_MELEE = 2
+
+local function set_stock_damage_zeroed(ped: string?, zero: boolean)
+    if not ped or type(ped) ~= "string" or #ped ~= 16 then
+        return false
+    end
+    local mult = if zero then 0.0 else 1.0
+    local okw = call("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32->", ped, active_weapon.carrier, mult)
+    local okt = call("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32->", ped, DMG_TYPE_MELEE, mult)
+    return okw or okt
+end
+
+-- Stock carrier melee suppression ----------------------------------------------
+-- Zeroed damage is not enough: the native Machete action still swings, blocks,
+-- grapples, hunts targets and runs its hit windows. While our weapon is active
+-- the carrier ped's own melee is switched off at the engine (see
+-- docs/STOCK_MELEE.md): PCF_DisableMelee + PCF_DisableGrappleByPlayer config
+-- flags, weapon blocking off, and the CPedECS_C2A +0x610 melee action disable
+-- bitset bits that gate the engine's melee actions. Attack input still reaches
+-- PAD::IS_CONTROL_PRESSED, so our own trigger keeps working.
+local PCF_DISABLE_MELEE = 25
+local PCF_DISABLE_GRAPPLE_BY_PLAYER = 131
+local MELEE_ACTION_DISABLE_FLAGS = { 0, 7, 28, 29, 30, 32, 34, 40, 54, 59 }
+
+local function set_stock_melee_disabled(ped: string?, disabled: boolean): boolean
+    if not ped or type(ped) ~= "string" or #ped ~= 16 then
+        return false
+    end
+    local any = false
+    any = call("PED::SET_PED_CONFIG_FLAG", "h,i32,b->", ped, PCF_DISABLE_MELEE, disabled) or any
+    any = call("PED::SET_PED_CONFIG_FLAG", "h,i32,b->", ped, PCF_DISABLE_GRAPPLE_BY_PLAYER, disabled) or any
+    any = call("PED::SET_PED_ENABLE_WEAPON_BLOCKING", "h,b->", ped, not disabled) or any
+    local fn = if disabled then "PED::_SET_PED_MELEE_ACTION_DISABLE_FLAG" else "PED::_CLEAR_PED_MELEE_ACTION_DISABLE_FLAG"
+    for _, flag in ipairs(MELEE_ACTION_DISABLE_FLAGS) do
+        any = call(fn, "h,i32->", ped, flag) or any
+    end
+    return any
+end
+
+local function restore_stock_damage()
+    if S.dmg_zeroed then
+        local target = S.dmg_zeroed_ped or S.ped
+        if target and exists(target) then
+            set_stock_damage_zeroed(target, false)
+        end
+        S.dmg_zeroed = false
+        S.dmg_zeroed_ped = nil
+    end
+end
+
+local function restore_stock_melee()
+    if S.stock_disabled then
+        local target = S.stock_disabled_ped or S.ped
+        if target and exists(target) then
+            set_stock_melee_disabled(target, false)
+        end
+        S.stock_disabled = false
+        S.stock_disabled_ped = nil
+        S.next_stock_disable_t = 0.0
+    end
+end
+
 local function cleanup(ped: string?, stop_pose: boolean)
+    restore_stock_melee()
+    restore_stock_damage()
     if ped then
         if stop_pose then
             stop_attack_pose(ped)
@@ -1411,7 +1758,7 @@ local function graph_play(ped: string, clip_id: string, step: number, trigger: s
     pose_play(ped, def.clip, {
         blend = string.format("%.3f", BLEND_IN),
         rate = rate_text,
-    })
+    }, def)
     local duration = def.dur / rate
     local open_at = if def.window then S.clock + def.window.open * duration else nil
     local close_at = if def.window then S.clock + def.window.close * duration else nil
@@ -1573,7 +1920,7 @@ local function start_attack(ped: string, edge: string?)
     pose_play(ped, entry.clip, {
         blend = string.format("%.3f", BLEND_IN),
         rate = rate_text,
-    })
+    }, entry)
     local duration = entry.dur / rate
     S.attack = {
         clip = entry.clip,
@@ -1648,12 +1995,15 @@ end
 -- Blade trace hits ------------------------------------------------------------
 -- The plugin sweeps the blade edge along its real world path inside the armed strike window and
 -- emits one event per new contact. Everything below is value-only native calls (no out-pointers):
---   * ped hit: melee HP damage (settings.trace_hit_damage, default 25) plus optional bonus
---     (settings.trace_damage) through PED::APPLY_DAMAGE_TO_PED, which drives the game's own
---     hit reaction / blood pipeline; the debug overlay logs health before -> after.
---     The plugin emits at most one contact per ped per swing.
+--   * ped hit: melee HP damage (weapon pref trace_hit_damage, default 25) plus optional bonus
+--     (weapon pref trace_damage) through PED::APPLY_DAMAGE_TO_PED; the debug overlay logs
+--     health before -> after. On the contact the plugin also requests a short scripted
+--     ragdoll stagger (PED::_REQUEST_RAGDOLL_FOR_PED) scaled by speed/power and arms its
+--     engine dismemberment-chance hook, so hits visibly react and gore hits can sever limbs
+--     like stock melee weapons. The plugin emits at most one contact per ped per swing.
 --   * world/vehicle/object: optional PTFX (TRACE_FX names must be filled from in-game testing).
--- The stock Machete hit still runs its own damage when the game registers it.
+-- Every ped contact is ours: while the weapon is active the stock carrier melee is suppressed (see
+-- set_stock_melee_disabled) and its outgoing damage is kept zeroed as a fallback.
 
 local function trace_ptfx(asset: string, effect: string, x: number, y: number, z: number, scale: number): boolean
     if asset == "" or effect == "" then
@@ -1706,8 +2056,9 @@ vise.events.on(TRACE_HIT, function(msg: any)
         if okdead and dead == true then
             return
         end
-        local melee = math.max(0, math.floor(tonumber(settings.trace_hit_damage) or 0))
-        local bonus = math.max(0, math.floor(tonumber(settings.trace_damage) or 0))
+        local carrier = active_weapon.carrier
+        local melee = math.max(0, math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0))
+        local bonus = math.max(0, math.floor(tonumber(weapon_pref_get("trace_damage")) or 0))
         damage = melee + bonus
         local hp_before = nil
         if damage > 0 and S.ped then
@@ -1716,17 +2067,27 @@ vise.events.on(TRACE_HIT, function(msg: any)
                 hp_before = hp0
             end
         end
-        if settings.gore then
+        local lethal = damage > 0 and hp_before ~= nil and hp_before > 0 and hp_before <= damage
+        if weapon_pref_get("gore") then
             gore_apply_ped(target, S.clock)
         end
         if damage > 0 and S.ped then
-            local burst = settings.gore_head_explode and hp_before ~= nil and hp_before > 0 and hp_before <= damage
+            -- our own damage must not be scaled by the zeroed stock-carrier modifiers:
+            -- restore 1.0 for this synchronous damage call and re-zero immediately after
+            local temp_restore = S.dmg_zeroed and S.dmg_zeroed_ped == S.ped
+            if temp_restore then
+                set_stock_damage_zeroed(S.ped, false)
+            end
+            local burst = weapon_pref_get("gore_head_explode") and lethal
             if burst then
-                call("PED::EXPLODE_PED_HEAD", "h,u32->", target, CARRIER)
+                call("PED::EXPLODE_PED_HEAD", "h,u32->", target, carrier)
                 trace.head_bursts += 1
             end
-            call("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32->", target, damage, 1, S.ped, false, CARRIER)
+            call("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32->", target, damage, 1, S.ped, false, carrier)
             trace.damage_dealt += damage
+            if temp_restore then
+                set_stock_damage_zeroed(S.ped, true)
+            end
             local okh1, hp1 = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
             if hp_before ~= nil and okh1 and type(hp1) == "number" then
                 hp_log = string.format(" hp=%d->%d%s", hp_before, hp1, if burst then " head_burst" else "")
@@ -1777,7 +2138,7 @@ vise.events.on(TRACE_DEBUG, function(msg: any)
         return
     end
     local cur = msg.cur
-    if type(cur) ~= "table" or #cur < 9 or #cur % 3 ~= 0 then
+    if type(cur) ~= "table" or #cur < 3 or #cur % 3 ~= 0 then
         return
     end
     local prev = if type(msg.prev) == "table" and #msg.prev >= #cur then msg.prev else cur
@@ -1919,7 +2280,8 @@ local refresh_labels: (() -> ())? = nil
 -- Moveset kit selection -------------------------------------------------------
 
 local function kit_index(id: string): number
-    for i, k in ipairs(KITS) do
+    local list = weapon_kits(active_weapon)
+    for i, k in ipairs(list) do
         if k.id == id then
             return i
         end
@@ -1928,7 +2290,7 @@ local function kit_index(id: string): number
 end
 
 local function kit_menu_label(): string
-    return string.format("Moveset kit: %s (%d/%d)", active_kit.label, kit_index(active_kit.id), #KITS)
+    return string.format("Moveset kit: %s (%d/%d)", active_kit.label, kit_index(active_kit.id), #weapon_kits(active_weapon))
 end
 
 -- Stop any active swing on its own pose and clear lock/combo state. S.melee_was
@@ -1943,14 +2305,228 @@ local function stop_attack_for_kit_change()
     S.last_attack_end = -99.0
 end
 
-local function register_kit(def: any): boolean
-    if type(def) ~= "table" or type(def.id) ~= "string" or def.id == "" or type(def.label) ~= "string" or def.label == "" then
+-- Registry validation ---------------------------------------------------------
+local function safe_id(s: any): boolean
+    return type(s) == "string" and #s >= 1 and #s <= 64 and string.match(s, "^[%w_%-%.]+$") ~= nil
+end
+
+local function valid_clip_name(name: any): boolean
+    if type(name) ~= "string" or #name < 1 or #name > 160 then
         return false
     end
-    if type(def.clip_defs) ~= "table" or type(def.attack_banks) ~= "table" or type(def.attack_banks.neutral) ~= "table" then
+    if string.sub(name, 1, 1) == "/" or string.sub(name, -1) == "/" then
+        return false
+    end
+    if string.find(name, "..", 1, true) or string.find(name, "//", 1, true) then
+        return false
+    end
+    return string.match(name, "^[%w_%-%/]+$") ~= nil
+end
+
+local function valid_number3(v: any): boolean
+    if type(v) ~= "table" or #v ~= 3 then
+        return false
+    end
+    for i = 1, 3 do
+        local n = tonumber(v[i])
+        if not n or n ~= n or n == math.huge or n == -math.huge then
+            return false
+        end
+    end
+    return true
+end
+
+local function valid_trace_samples(samples: any): boolean
+    if type(samples) ~= "table" then
+        return false
+    end
+    local n = #samples
+    if n < 1 or n > MAX_TRACE_SAMPLES then
+        return false
+    end
+    for i = 1, n do
+        if not valid_number3(samples[i]) then
+            return false
+        end
+    end
+    return true
+end
+
+local function valid_sfx_pool(pool: any): boolean
+    if type(pool) ~= "table" then
+        return false
+    end
+    for _, name in ipairs(pool) do
+        if type(name) ~= "string" or #name < 5 or #name > 200 or string.sub(name, -4) ~= ".wav" then
+            return false
+        end
+        if string.sub(name, 1, 1) == "/" or string.find(name, "..", 1, true) then
+            return false
+        end
+        if not string.match(name, "^[%w_%-%./]+$") then
+            return false
+        end
+    end
+    return true
+end
+
+local function validate_clip_def(cd: any): boolean
+    if type(cd) ~= "table" or not valid_clip_name(cd.clip) then
+        return false
+    end
+    local dur = tonumber(cd.dur)
+    if not dur or dur <= 0 or dur ~= dur or dur == math.huge then
+        return false
+    end
+    cd.dur = dur
+    if cd.trace ~= nil and type(cd.trace) ~= "boolean" then
+        return false
+    end
+    return true
+end
+
+local function validate_kit_def(def: any): boolean
+    if type(def) ~= "table" or not safe_id(def.id) or type(def.label) ~= "string" or def.label == "" or #def.label > 120 then
+        return false
+    end
+    if def.rate_scale ~= nil and (type(def.rate_scale) ~= "number" or def.rate_scale <= 0 or def.rate_scale ~= def.rate_scale) then
+        return false
+    end
+    if def.mode == "graph" then
+        if type(def.clips) ~= "table" or next(def.clips) == nil or type(def.starts) ~= "table" then
+            return false
+        end
+        local has_start = false
+        for _, slot in pairs(def.starts) do
+            if type(slot) == "string" and slot ~= "" then
+                has_start = true
+            end
+        end
+        if not has_start then
+            return false
+        end
+        if def.charge ~= nil then
+            if type(def.charge) ~= "table" then
+                return false
+            end
+            for _, key in ipairs({ "intro", "loop", "outro" }) do
+                if def.charge[key] ~= nil and (type(def.charge[key]) ~= "string" or def.charge[key] == "") then
+                    return false
+                end
+            end
+        end
+        for id, cd in pairs(def.clips) do
+            if type(id) ~= "string" or id == "" or not validate_clip_def(cd) then
+                return false
+            end
+            if cd.next ~= nil then
+                if type(cd.next) ~= "table" then
+                    return false
+                end
+                for _, slot in pairs(cd.next) do
+                    if type(slot) ~= "string" or slot == "" then
+                        return false
+                    end
+                end
+            end
+            if cd.window ~= nil then
+                if type(cd.window) ~= "table" then
+                    return false
+                end
+                local o, c = tonumber(cd.window.open), tonumber(cd.window.close)
+                if not o or not c or o < 0 or c > 1 or c < o then
+                    return false
+                end
+            end
+        end
+        if def.overrides ~= nil then
+            if type(def.overrides) ~= "table" then
+                return false
+            end
+            for ctx, map in pairs(def.overrides) do
+                if type(ctx) ~= "string" or type(map) ~= "table" then
+                    return false
+                end
+                for _, clip_id in pairs(map) do
+                    if type(clip_id) ~= "string" or clip_id == "" then
+                        return false
+                    end
+                end
+            end
+        end
+        return true
+    end
+    -- Bank-mode kit (cycle clip_defs through attack_banks, optional heavy_clips).
+    if type(def.clip_defs) ~= "table" or type(def.attack_banks) ~= "table" or type(def.attack_banks.neutral) ~= "table"
+        or #def.attack_banks.neutral < 1 then
+        return false
+    end
+    for key, cd in pairs(def.clip_defs) do
+        if type(key) ~= "string" or key == "" or not validate_clip_def(cd) then
+            return false
+        end
+    end
+    for ctx, bank in pairs(def.attack_banks) do
+        if type(ctx) ~= "string" or type(bank) ~= "table" or #bank < 1 then
+            return false
+        end
+        for _, key in ipairs(bank) do
+            if type(key) ~= "string" or not def.clip_defs[key] then
+                return false
+            end
+        end
+    end
+    if def.heavy_clips ~= nil then
+        if type(def.heavy_clips) ~= "table" then
+            return false
+        end
+        for _, key in pairs(def.heavy_clips) do
+            if type(key) ~= "string" or not def.clip_defs[key] then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- Trace profile registry: named prop-local edge sample lists for weapon profiles.
+local function register_trace_profile(id: any, def: any, owner: string?): boolean
+    if not safe_id(id) or type(def) ~= "table" or not valid_trace_samples(def.samples) then
+        return false
+    end
+    local who = owner or "external"
+    local existing = TRACE_PROFILES[id]
+    if existing and TRACE_PROFILE_OWNER[id] ~= who then
+        return false
+    end
+    TRACE_PROFILES[id] = def
+    TRACE_PROFILE_OWNER[id] = who
+    return true
+end
+
+-- Moveset kit registry: bank and graph kits, ownership-checked, save-safe.
+-- Built-in kits are owned by "builtin"; a pack may replace only its own ids.
+local function register_kit(def: any, owner: string?, default_weapon: string?): boolean
+    local who = owner or "external"
+    if type(def) ~= "table" then
+        return false
+    end
+    if type(def.weapon) ~= "string" or def.weapon == "" then
+        def.weapon = default_weapon or active_weapon.id
+    end
+    if not WEAPON_BY_ID[def.weapon] then
+        return false
+    end
+    if not validate_kit_def(def) then
+        return false
+    end
+    if def.mode ~= "graph" and def.mode ~= nil and def.mode ~= "bank" then
         return false
     end
     local existing = KIT_BY_ID[def.id]
+    if existing and KIT_OWNER[def.id] ~= who then
+        return false
+    end
     if existing then
         for i, k in ipairs(KITS) do
             if k == existing then
@@ -1966,6 +2542,24 @@ local function register_kit(def: any): boolean
         table.insert(KITS, def)
     end
     KIT_BY_ID[def.id] = def
+    KIT_OWNER[def.id] = who
+    if def.weapon == active_weapon.id then
+        local active_owned = active_kit ~= nil and (active_kit.weapon or KATANA_ID) == active_weapon.id
+        if pending_kit_id == def.id then
+            pending_kit_id = nil
+            stop_attack_for_kit_change()
+            active_kit = def
+            weapon_pref_set("moveset_kit", def.id)
+        elseif not active_owned then
+            -- Keep a first usable kit active while waiting for a saved/pending kit to register.
+            active_kit = def
+            if pending_kit_id == nil then
+                weapon_pref_set("moveset_kit", def.id)
+            end
+        end
+    end
+    vise.log(TAG .. string.format("kit registered: %s (%s, %s, %s)", def.id, def.weapon, who,
+        if def.mode == "graph" then "graph" else "bank"))
     if refresh_labels then
         refresh_labels()
     end
@@ -1974,15 +2568,15 @@ end
 
 local function select_kit(id: string): boolean
     local next_kit = if type(id) == "string" then KIT_BY_ID[id] else nil
-    if not next_kit then
+    if not next_kit or next_kit.weapon ~= active_weapon.id then
         return false
     end
     if next_kit.id ~= active_kit.id then
         stop_attack_for_kit_change()
         active_kit = next_kit
     end
-    settings.moveset_kit = active_kit.id
-    save_settings()
+    pending_kit_id = nil
+    weapon_pref_set("moveset_kit", active_kit.id)
     if refresh_labels then
         refresh_labels()
     end
@@ -1995,14 +2589,65 @@ local function announce_kit()
 end
 
 local function cycle_kit()
-    local next_kit = KITS[(kit_index(active_kit.id) % #KITS) + 1]
+    local list = weapon_kits(active_weapon)
+    if #list == 0 then
+        return
+    end
+    local next_kit = list[(kit_index(active_kit.id) % #list) + 1]
     if next_kit and select_kit(next_kit.id) then
         announce_kit()
     end
 end
 
+-- Sound set registry: per-weapon (def.weapon) or shared to every weapon ("*").
+local SOUND_CATEGORIES = { "swing", "heavy", "flesh", "world" }
+
+local function register_sound_set(def: any, owner: string?, default_weapon: string?): boolean
+    local who = owner or "external"
+    if type(def) ~= "table" or not safe_id(def.id) or type(def.label) ~= "string" or def.label == "" or #def.label > 120 then
+        return false
+    end
+    if type(def.weapon) ~= "string" or def.weapon == "" then
+        def.weapon = default_weapon or active_weapon.id
+    end
+    if def.weapon ~= "*" and not WEAPON_BY_ID[def.weapon] then
+        return false
+    end
+    for _, cat in ipairs(SOUND_CATEGORIES) do
+        if def[cat] ~= nil and not valid_sfx_pool(def[cat]) then
+            return false
+        end
+    end
+    local existing = SOUND_SET_BY_ID[def.id]
+    if existing and SOUND_SET_OWNER[def.id] ~= who then
+        return false
+    end
+    if existing then
+        for i, s in ipairs(SOUND_SETS) do
+            if s == existing then
+                SOUND_SETS[i] = def
+                break
+            end
+        end
+    else
+        table.insert(SOUND_SETS, def)
+    end
+    SOUND_SET_BY_ID[def.id] = def
+    SOUND_SET_OWNER[def.id] = who
+    if pending_sound_id == def.id and sound_set_available(def) then
+        pending_sound_id = nil
+        weapon_pref_set("sound_set", def.id)
+    end
+    vise.log(TAG .. string.format("sound set registered: %s (%s, %s)", def.id, def.weapon, who))
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
 local function sound_set_index(id: string): number
-    for i, s in ipairs(SOUND_SETS) do
+    local list = available_sound_sets()
+    for i, s in ipairs(list) do
         if s.id == id then
             return i
         end
@@ -2012,11 +2657,11 @@ end
 
 local function select_sound_set(id: string): boolean
     local next_set = if type(id) == "string" then SOUND_SET_BY_ID[id] else nil
-    if not next_set then
+    if not next_set or not sound_set_available(next_set) then
         return false
     end
-    settings.sound_set = next_set.id
-    save_settings()
+    pending_sound_id = nil
+    weapon_pref_set("sound_set", next_set.id)
     if refresh_labels then
         refresh_labels()
     end
@@ -2024,19 +2669,286 @@ local function select_sound_set(id: string): boolean
 end
 
 local function cycle_sound_set()
-    local next_set = SOUND_SETS[(sound_set_index(sound_set().id) % #SOUND_SETS) + 1]
+    local list = available_sound_sets()
+    if #list == 0 then
+        return
+    end
+    local next_set = list[(sound_set_index(sound_set().id) % #list) + 1]
     if next_set and select_sound_set(next_set.id) then
         toast(sound_set_menu_label())
         vise.log(TAG .. "sound set -> " .. next_set.label)
     end
 end
 
--- Scripting/test hook for sound-set selection: { cmd = "next" } | { cmd = "select", id = "..." }
+-- Weapon profile registry: native carrier, prop model(s), hand attach, trace profile.
+local function validate_weapon_def(def: any, owner: string): boolean
+    if type(def) ~= "table" or not safe_id(def.id) or type(def.label) ~= "string" or def.label == "" or #def.label > 120 then
+        return false
+    end
+    if type(def.carrier) ~= "number" or def.carrier <= 0 or def.carrier ~= def.carrier or def.carrier == math.huge
+        or def.carrier % 1 ~= 0 then
+        return false
+    end
+    if def.carrier_label == nil then
+        def.carrier_label = def.label
+    elseif type(def.carrier_label) ~= "string" or def.carrier_label == "" then
+        return false
+    end
+    if def.description == nil then
+        def.description = def.label .. " melee weapon."
+    elseif type(def.description) ~= "string" then
+        return false
+    end
+    if type(def.prop_models) == "string" then
+        def.prop_models = { def.prop_models }
+    end
+    if type(def.prop_models) ~= "table" or #def.prop_models < 1 then
+        return false
+    end
+    for _, name in ipairs(def.prop_models) do
+        if type(name) ~= "string" or name == "" or #name > 128 or string.match(name, "^[%w_%-%./]+$") == nil then
+            return false
+        end
+    end
+    if def.attach == nil then
+        def.attach = { bone = "SKEL_R_Hand", pos = { 0.0, 0.0, 0.0 }, rot = { 0.0, 0.0, 0.0 } }
+    elseif type(def.attach) ~= "table" then
+        return false
+    end
+    if def.attach.bone == nil then
+        def.attach.bone = "SKEL_R_Hand"
+    elseif type(def.attach.bone) ~= "string" or def.attach.bone == "" then
+        return false
+    end
+    if def.attach.pos ~= nil and not valid_number3(def.attach.pos) then
+        return false
+    end
+    if def.attach.rot ~= nil and not valid_number3(def.attach.rot) then
+        return false
+    end
+    def.attach.pos = def.attach.pos or { 0.0, 0.0, 0.0 }
+    def.attach.rot = def.attach.rot or { 0.0, 0.0, 0.0 }
+    if def.trace == false then
+        def.trace_profile = nil
+        def.trace = nil
+    elseif type(def.trace) == "table" then
+        local profile = { label = def.label .. " blade", samples = def.trace.samples or def.trace }
+        local auto_id = def.id .. "_trace"
+        if not register_trace_profile(auto_id, profile, owner) then
+            return false
+        end
+        def.trace_profile = auto_id
+        def.trace = nil
+    elseif def.trace_profile ~= nil and type(def.trace_profile) ~= "string" then
+        return false
+    end
+    if def.defaults ~= nil then
+        if type(def.defaults) ~= "table" then
+            return false
+        end
+        local clean = {}
+        for k, v in pairs(def.defaults) do
+            if (k == "trace_hit_damage" or k == "trace_damage" or k == "gore" or k == "gore_head_explode")
+                and valid_pref_value(k, v) then
+                clean[k] = v
+            end
+        end
+        def.defaults = clean
+    end
+    if def.price == nil then
+        def.price = SHOP_PRICE
+    elseif type(def.price) ~= "number" or def.price < 0 or def.price ~= def.price or def.price == math.huge then
+        return false
+    end
+    if def.wallet == nil then
+        def.wallet = WALLET
+    elseif type(def.wallet) ~= "number" or def.wallet ~= def.wallet then
+        return false
+    end
+    if def.default_kit ~= nil and (type(def.default_kit) ~= "string" or def.default_kit == "") then
+        return false
+    end
+    if def.default_sound_set ~= nil and (type(def.default_sound_set) ~= "string" or def.default_sound_set == "") then
+        return false
+    end
+    return true
+end
+
+local function weapon_index(id: string): number
+    for i, w in ipairs(WEAPONS) do
+        if w.id == id then
+            return i
+        end
+    end
+    return 1
+end
+
+local function weapon_menu_label(): string
+    return string.format("Weapon: %s (%d/%d)", active_weapon.label, weapon_index(active_weapon.id), #WEAPONS)
+end
+
+local function select_weapon(id: string): boolean
+    local next_w = if type(id) == "string" then WEAPON_BY_ID[id] else nil
+    if not next_w then
+        return false
+    end
+    if next_w.id ~= active_weapon.id then
+        if S.ped and exists(S.ped) then
+            cleanup(S.ped, true)
+        else
+            stop_attack_for_kit_change()
+        end
+        active_weapon = next_w
+        settings.active_weapon = next_w.id
+        pending_weapon_id = nil
+        pending_kit_id = nil
+        pending_sound_id = nil
+        S.shop_owned = false
+        S.shop_checked = false
+        S.shop_pending = false
+        S.shop_next_probe = 0.0
+        resolve_active_kit()
+        local sid = weapon_pref_get("sound_set")
+        if type(sid) == "string" and not SOUND_SET_BY_ID[sid] then
+            pending_sound_id = sid
+        end
+        save_settings()
+    end
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
+local function cycle_weapon()
+    if #WEAPONS <= 1 then
+        return
+    end
+    local next_w = WEAPONS[(weapon_index(active_weapon.id) % #WEAPONS) + 1]
+    if next_w and select_weapon(next_w.id) then
+        toast(weapon_menu_label())
+        vise.log(TAG .. "weapon -> " .. weapon_menu_label())
+    end
+end
+
+local function register_weapon(def: any, owner: string?): boolean
+    local who = owner or "external"
+    if type(def) ~= "table" then
+        return false
+    end
+    local existing = WEAPON_BY_ID[def.id]
+    if existing and WEAPON_OWNER[def.id] ~= who then
+        return false
+    end
+    if not validate_weapon_def(def, who) then
+        return false
+    end
+    if existing then
+        for i, w in ipairs(WEAPONS) do
+            if w == existing then
+                WEAPONS[i] = def
+                break
+            end
+        end
+        if active_weapon == existing then
+            if S.ped and exists(S.ped) then
+                cleanup(S.ped, true)
+            end
+            active_weapon = def
+            resolve_active_kit()
+        end
+    else
+        table.insert(WEAPONS, def)
+    end
+    WEAPON_BY_ID[def.id] = def
+    WEAPON_OWNER[def.id] = who
+    if pending_weapon_id == def.id then
+        pending_weapon_id = nil
+        select_weapon(def.id)
+    end
+    vise.log(TAG .. string.format("weapon registered: %s (carrier %s, %s, %d prop model(s), trace=%s)",
+        def.id, def.carrier_label, who, #def.prop_models, tostring(def.trace_profile or "none")))
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
+-- One-shot pack registration: atomically registers trace profiles, weapons, kits and sound sets
+-- under a single owner. See docs/MELEE_PACKS.md for the manifest format.
+local PACK_API_VERSION = 2
+local function register_pack(msg: any): boolean
+    if type(msg) ~= "table" then
+        return false
+    end
+    local pack = type(msg.pack) == "table" and msg.pack or nil
+    local pack_id = pack and pack.id or msg.pack_id
+    if not safe_id(pack_id) then
+        return false
+    end
+    local owner = "pack:" .. pack_id
+    local counts = { trace = 0, weapon = 0, kit = 0, sound = 0 }
+    local failed = 0
+    local first_weapon: string? = nil
+
+    if type(msg.trace_profiles) == "table" then
+        for id, prof in pairs(msg.trace_profiles) do
+            if register_trace_profile(id, prof, owner) then
+                counts.trace += 1
+            else
+                failed += 1
+                vise.log(TAG .. "pack " .. pack_id .. ": rejected trace profile '" .. tostring(id) .. "'")
+            end
+        end
+    end
+    if type(msg.weapons) == "table" then
+        for _, w in ipairs(msg.weapons) do
+            if register_weapon(w, owner) then
+                counts.weapon += 1
+                if not first_weapon and type(w) == "table" and type(w.id) == "string" then
+                    first_weapon = w.id
+                end
+            else
+                failed += 1
+                vise.log(TAG .. "pack " .. pack_id .. ": rejected weapon '" .. tostring(type(w) == "table" and w.id or w) .. "'")
+            end
+        end
+    end
+    if type(msg.kits) == "table" then
+        for _, k in ipairs(msg.kits) do
+            if register_kit(k, owner, first_weapon) then
+                counts.kit += 1
+            else
+                failed += 1
+                vise.log(TAG .. "pack " .. pack_id .. ": rejected kit '" .. tostring(type(k) == "table" and k.id or k) .. "'")
+            end
+        end
+    end
+    if type(msg.sound_sets) == "table" then
+        for _, s in ipairs(msg.sound_sets) do
+            if register_sound_set(s, owner, first_weapon) then
+                counts.sound += 1
+            else
+                failed += 1
+                vise.log(TAG .. "pack " .. pack_id .. ": rejected sound set '" .. tostring(type(s) == "table" and s.id or s) .. "'")
+            end
+        end
+    end
+    vise.log(TAG .. string.format("pack %s registered: %d weapons, %d kits, %d sound sets, %d trace profiles%s",
+        pack_id, counts.weapon, counts.kit, counts.sound, counts.trace,
+        if failed > 0 then string.format(" (%d rejected)", failed) else ""))
+    return failed == 0 and (counts.weapon + counts.kit + counts.sound + counts.trace) > 0
+end
+
+-- Scripting/test hooks --------------------------------------------------------
+-- { cmd = "register", def = <sound set> } | { cmd = "select", id = "..." } | { cmd = "next" }
 vise.events.on("vi_katana:sound", function(msg: any)
     if type(msg) ~= "table" then
         return
     end
-    if msg.cmd == "next" then
+    if msg.cmd == "register" then
+        register_sound_set(msg.def, msg.owner)
+    elseif msg.cmd == "next" then
         cycle_sound_set()
     elseif msg.cmd == "select" and type(msg.id) == "string" then
         if select_sound_set(msg.id) then
@@ -2046,14 +2958,13 @@ vise.events.on("vi_katana:sound", function(msg: any)
     end
 end)
 
--- Scripting/test hook for kit selection and runtime kit definitions:
 -- { cmd = "register", def = <kit entry> } | { cmd = "select", id = "..." } | { cmd = "next" }
 vise.events.on("vi_katana:kit", function(msg: any)
     if type(msg) ~= "table" then
         return
     end
     if msg.cmd == "register" then
-        register_kit(msg.def)
+        register_kit(msg.def, msg.owner)
     elseif msg.cmd == "select" and type(msg.id) == "string" then
         if select_kit(msg.id) then
             announce_kit()
@@ -2063,7 +2974,47 @@ vise.events.on("vi_katana:kit", function(msg: any)
     end
 end)
 
--- F4 / menu action: turn Katana mode on and request (equip) the Katana carrier.
+-- { cmd = "register", def = <weapon profile> } | { cmd = "select", id = "..." } | { cmd = "next" }
+vise.events.on("vi_katana:weapon", function(msg: any)
+    if type(msg) ~= "table" then
+        return
+    end
+    if msg.cmd == "register" then
+        register_weapon(msg.def, msg.owner)
+    elseif msg.cmd == "select" and type(msg.id) == "string" then
+        if select_weapon(msg.id) then
+            toast(weapon_menu_label())
+            vise.log(TAG .. "weapon -> " .. weapon_menu_label())
+        end
+    elseif msg.cmd == "next" then
+        cycle_weapon()
+    end
+end)
+
+-- { cmd = "register", id = "<profile id>", def = { samples = {...}, label = "..." } }
+vise.events.on("vi_katana:trace_profile", function(msg: any)
+    if type(msg) == "table" and msg.cmd == "register" then
+        register_trace_profile(msg.id, msg.def, msg.owner)
+    end
+end)
+
+-- Pack bundle registration (also replayed by packs on "vi_katana:runtime_ready").
+vise.events.on("vi_katana:register_pack", function(msg: any)
+    register_pack(msg)
+end)
+
+-- Pack handshake: a pack that loads before this script emits its registration (already listened
+-- for); a pack that loads after can emit "pack_hello" and this script re-broadcasts readiness.
+vise.events.on("vi_katana:pack_hello", function(_msg: any)
+    pcall(vise.events.emit, "vi_katana:runtime_ready", {
+        api = PACK_API_VERSION,
+        plugin = "vi-katana",
+        version = "1.4.0",
+        events = { "vi_katana:register_pack", "vi_katana:kit", "vi_katana:sound", "vi_katana:weapon", "vi_katana:trace_profile" },
+    })
+end)
+
+-- F4 / menu action: turn weapon mode on and request (equip) the active weapon's carrier.
 local function spawn_enable()
     local was_disabled = not settings.enabled
     settings.enabled = true
@@ -2074,7 +3025,7 @@ local function spawn_enable()
         refresh_labels()
     end
     S.grant_now = true
-    toast("Katana spawn/enable requested (Machete slot)")
+    toast(string.format("%s spawn/enable requested (%s slot)", active_weapon.label, active_weapon.carrier_label))
 end
 
 -- Scripted gun shop -----------------------------------------------------------
@@ -2086,12 +3037,13 @@ end
 -- one-time auto-grant as satisfied and settings.purchased records a shop sale.
 
 local function shop_menu_label(): string
+    local w = active_weapon
     if S.shop_pending then
-        return "Katana: equipping... (Machete slot)"
+        return string.format("%s: equipping... (%s slot)", w.label, w.carrier_label)
     elseif S.shop_owned then
-        return "Katana: owned (equip on Machete slot)"
+        return string.format("%s: owned (equip on %s slot)", w.label, w.carrier_label)
     end
-    return string.format("Buy Katana ($%d)", SHOP_PRICE)
+    return string.format("Buy %s ($%d)", w.label, math.floor(w.price or SHOP_PRICE))
 end
 
 local function refresh_shop_labels()
@@ -2115,8 +3067,12 @@ end
 
 local function shop_buy()
     local ped = S.ped or player_ped()
+    local w = active_weapon
+    local carrier = w.carrier
+    local price = math.floor(w.price or SHOP_PRICE)
+    local wallet = w.wallet or WALLET
     if not settings.enabled then
-        return shop_refuse("Shop closed: enable Katana mode first", "refused (Katana mode off), no charge")
+        return shop_refuse("Shop closed: enable " .. w.label .. " mode first", "refused (" .. w.label .. " mode off), no charge")
     end
     if not ped or not exists(ped) then
         return shop_refuse("Shop unavailable: no player ped", "refused (no player ped), no charge")
@@ -2127,9 +3083,9 @@ local function shop_buy()
     end
     local okv, in_vehicle = call("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, false)
     if okv and in_vehicle == true then
-        return shop_refuse("Leave the vehicle to visit the Katana shop", "refused (in vehicle), no charge")
+        return shop_refuse("Leave the vehicle to visit the " .. w.label .. " shop", "refused (in vehicle), no charge")
     end
-    local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+    local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, carrier, 0, false)
     if not okown then
         return shop_refuse("Shop unavailable: inventory check failed", "refused (ownership check failed), no charge")
     end
@@ -2137,55 +3093,55 @@ local function shop_buy()
         S.shop_pending = false
         S.shop_owned = true
         refresh_shop_labels()
-        if current_weapon(ped) == CARRIER then
-            toast("Katana already owned and equipped (Machete slot)")
+        if current_weapon(ped) == carrier then
+            toast(string.format("%s already owned and equipped (%s slot)", w.label, w.carrier_label))
             vise.log(TAG .. "shop: already owned and equipped, no charge")
         else
-            toast("Katana already owned (equip it from the weapon wheel)")
+            toast(string.format("%s already owned (equip it from the weapon wheel)", w.label))
             vise.log(TAG .. "shop: already owned, no charge")
         end
         return true
     end
     if S.shop_pending then
-        return shop_refuse("Katana purchase already in progress", "refused (grant already in progress), no charge")
+        return shop_refuse(w.label .. " purchase already in progress", "refused (grant already in progress), no charge")
     end
-    local okb, balance = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, 0)
+    local okb, balance = call("VISE::_ADD_CASH", "u32,i64->i64", wallet, 0)
     if not okb or type(balance) ~= "number" or balance ~= balance or balance < 0 then
         return shop_refuse("Shop unavailable: wallet could not be read", "refused (wallet read failed), no charge")
     end
-    if balance < SHOP_PRICE then
+    if balance < price then
         return shop_refuse(
-            string.format("Not enough cash: Katana costs $%d (wallet $%d)", SHOP_PRICE, balance),
-            string.format("refused (insufficient funds: wallet $%d, price $%d), no charge", balance, SHOP_PRICE)
+            string.format("Not enough cash: %s costs $%d (wallet $%d)", w.label, price, balance),
+            string.format("refused (insufficient funds: wallet $%d, price $%d), no charge", balance, price)
         )
     end
-    local okpay, after = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, -SHOP_PRICE)
+    local okpay, after = call("VISE::_ADD_CASH", "u32,i64->i64", wallet, -price)
     if not okpay or type(after) ~= "number" or after ~= after or after < 0 then
         return shop_refuse("Shop unavailable: payment failed", "refused (wallet debit failed), no charge")
     end
     if not grant_carrier(ped) then
         -- The debit went through but the game rejected the give: put it back.
-        local okref, refunded = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, SHOP_PRICE)
+        local okref, refunded = call("VISE::_ADD_CASH", "u32,i64->i64", wallet, price)
         local restored = okref and type(refunded) == "number" and refunded >= 0
         vise.log(TAG .. string.format(
             "shop: grant request rejected after $%d debit; refund %s (wallet $%s), purchase cancelled",
-            SHOP_PRICE,
+            price,
             if restored then "ok" else "FAILED",
             if type(refunded) == "number" then tostring(refunded) else "?"
         ))
-        toast(if restored then "Purchase failed: Katana not given (refunded)" else "Purchase failed: refund needed")
+        toast(if restored then "Purchase failed: " .. w.label .. " not given (refunded)" else "Purchase failed: refund needed")
         return false
     end
     S.shop_pending = true
     S.shop_pending_until = S.clock + SHOP_GRANT_TIMEOUT
-    settings.granted = true
-    settings.purchased = true
-    save_settings()
+    weapon_pref_set("granted", true)
+    weapon_pref_set("purchased", true)
     refresh_shop_labels()
-    toast(string.format("Katana bought for $%d (Machete slot)", SHOP_PRICE))
+    toast(string.format("%s bought for $%d (%s slot)", w.label, price, w.carrier_label))
     vise.log(TAG .. string.format(
-        "shop: bought Katana for $%d (wallet $%d, grant requested); %s",
-        SHOP_PRICE,
+        "shop: bought %s for $%d (wallet $%d, grant requested); %s",
+        w.label,
+        price,
         after,
         shop_menu_label()
     ))
@@ -2195,16 +3151,17 @@ end
 -- Resolve the pending purchase grant and cache the initial ownership state for
 -- the menu label. Runs on the tick, never from a menu/event callback.
 local function tick_shop(ped: string)
+    local carrier = active_weapon.carrier
     if not S.shop_checked or (not S.shop_pending and S.clock >= S.shop_next_probe) then
         S.shop_checked = true
         S.shop_next_probe = S.clock + SHOP_PROBE_INTERVAL
-        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, carrier, 0, false)
         if okown then
             set_shop_owned(own == true)
         end
     end
     if S.shop_pending then
-        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, carrier, 0, false)
         if okown and own == true then
             S.shop_pending = false
             S.shop_owned = true
@@ -2213,7 +3170,7 @@ local function tick_shop(ped: string)
         elseif S.clock >= S.shop_pending_until then
             S.shop_pending = false
             refresh_shop_labels()
-            vise.log(TAG .. "shop: Katana ownership not confirmed after purchase grant; menu reset")
+            vise.log(TAG .. "shop: " .. active_weapon.label .. " ownership not confirmed after purchase grant; menu reset")
         end
     end
 end
@@ -2261,6 +3218,8 @@ local function tick(dt: number)
         shop_buy()
     end
     if not ped or not exists(ped) then
+        restore_stock_melee()
+        restore_stock_damage()
         if S.pose_owned or S.weapon_hidden or prop.obj or prop.pending then
             cleanup(ped, true)
         end
@@ -2270,6 +3229,8 @@ local function tick(dt: number)
 
     local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
     if okdead and dead == true then
+        restore_stock_melee()
+        restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
             cleanup(ped, true)
         end
@@ -2282,6 +3243,8 @@ local function tick(dt: number)
         spawn_enable()
     end
     if not settings.enabled then
+        restore_stock_melee()
+        restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
             cleanup(ped, true)
         end
@@ -2291,10 +3254,9 @@ local function tick(dt: number)
 
     -- First-run grant: one request at a time, confirmed by ownership before
     -- the saved flag flips so a failed send is retried next session.
-    if settings.auto_grant and not settings.granted and not S.grant_now then
+    if settings.auto_grant and not weapon_pref_get("granted") and not S.grant_now then
         if carrier_owned(ped) then
-            settings.granted = true
-            save_settings()
+            weapon_pref_set("granted", true)
             set_shop_owned(true)
         elseif S.clock >= S.grant_next then
             if S.grant_tries < 8 then
@@ -2310,21 +3272,23 @@ local function tick(dt: number)
     if S.grant_now then
         S.grant_now = false
         if grant_carrier(ped) then
-            toast("Katana requested (Machete slot)")
+            toast(string.format("%s requested (%s slot)", active_weapon.label, active_weapon.carrier_label))
             S.grant_next = S.clock + 2.0
         else
-            toast("Could not request the Katana")
+            toast("Could not request the " .. active_weapon.label)
         end
     end
 
     local okv, in_vehicle = call("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, false)
-    local carrier = current_weapon(ped) == CARRIER and not (okv and in_vehicle == true)
+    local carrier = current_weapon(ped) == active_weapon.carrier and not (okv and in_vehicle == true)
     S.active = carrier
 
     local prop_ready = tick_prop(ped, carrier, S.clock)
     hide_stock_weapon(ped, carrier and prop_ready, S.clock)
 
     if not carrier then
+        restore_stock_melee()
+        restore_stock_damage()
         if S.pose_owned or S.attack then
             if S.pose_owned then
                 pose_stop(ped)
@@ -2337,6 +3301,24 @@ local function tick(dt: number)
         S.combo_step = 0
         sweep_props(S.clock)
         return
+    end
+    if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
+        if set_stock_damage_zeroed(ped, true) then
+            S.dmg_zeroed = true
+            S.dmg_zeroed_ped = ped
+        end
+    end
+    -- Re-assert periodically: the engine clears some of these bits itself during
+    -- melee state transitions (e.g. bits 27/28 at 0x2EA7EBE).
+    if not S.stock_disabled or S.stock_disabled_ped ~= ped or S.clock >= S.next_stock_disable_t then
+        if set_stock_melee_disabled(ped, true) then
+            if not S.stock_disabled then
+                vise.log(TAG .. string.format("stock %s melee suppressed; only %s acts", active_weapon.carrier_label, active_weapon.label))
+            end
+            S.stock_disabled = true
+            S.stock_disabled_ped = ped
+        end
+        S.next_stock_disable_t = S.clock + 0.5
     end
 
     local charge_intro_pending = active_kit.mode == "graph" and S.attack and S.attack.kind == "charge_intro"
@@ -2382,11 +3364,13 @@ refresh_labels = function()
         page:set_toggle("debug_overlay", settings.debug_overlay)
         page:set_toggle("blade_trace", settings.blade_trace)
         page:set_toggle("trace_debug", settings.trace_debug)
-        page:set_toggle("gore", settings.gore)
-        page:set_toggle("gore_head_explode", settings.gore_head_explode)
-        page:set_label("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(settings.trace_hit_damage) or 0)) .. " HP per hit")
-        page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit")
+        page:set_toggle("gore", weapon_pref_get("gore"))
+        page:set_toggle("gore_head_explode", weapon_pref_get("gore_head_explode"))
+        page:set_label("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0)) .. " HP per hit")
+        page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)) .. " HP per hit")
         page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
+        page:set_label("weapon", weapon_menu_label())
+        page:set_label("spawn", string.format("Spawn & Enable %s  [F4]", active_weapon.label))
         page:set_label("moveset_kit", kit_menu_label())
         page:set_label("sound_set", sound_set_menu_label())
         page:set_label("shop", shop_menu_label())
@@ -2396,42 +3380,46 @@ end
 if MenuBridge then
     local ok, err = pcall(function()
         bridge = MenuBridge.new()
-        page = bridge:add_menu("vi_katana", "VI Katana", "Sword weapon on the Machete slot with custom model and attack animations")
-        page:add_toggle("enabled", "Katana sword mode", "Hide the stock Machete while the katana prop is attached and play sword attack clips with it (OFF restores the plain Machete).", settings.enabled, function(on: boolean)
+        page = bridge:add_menu("vi_katana", "VI Katana", "Melee weapons, movesets, sounds and blade trace — Katana built in, packs add more")
+        page:add_toggle("enabled", "Katana sword mode", "Hide the active weapon's stock model while the custom prop is attached and play weapon attack clips with it (OFF restores the plain stock weapon).", settings.enabled, function(on: boolean)
             settings.enabled = on
             save_settings()
             refresh_labels()
             if not on then
-                toast("Katana mode off: Machete moveset")
+                toast(string.format("%s mode off: %s moveset", active_weapon.label, active_weapon.carrier_label))
             end
         end)
-        page:add_action("spawn", "Spawn & Enable Katana  [F4]", "Turns Katana mode ON and grants/equips the Katana on the game's Machete weapon spec (same as pressing F4).", function()
+        page:add_action("weapon", weapon_menu_label(), "Cycles the active melee weapon profile (built-in Katana plus any registered packs) and prepares its carrier, prop, kits and sound sets.", function()
+            cycle_weapon()
             spawn_enable()
         end)
-        page:add_toggle("auto_grant", "Grant Katana once on first load", "On the first load after install, add and equip the Katana automatically; later loads leave it in your inventory.", settings.auto_grant, function(on: boolean)
+        page:add_action("spawn", string.format("Spawn & Enable %s  [F4]", active_weapon.label), "Turns weapon mode ON and grants/equips the active weapon's carrier (same as pressing F4).", function()
+            spawn_enable()
+        end)
+        page:add_toggle("auto_grant", "Grant Katana once on first load", "On the first load after install, add and equip the active weapon's carrier automatically; later loads leave it in your inventory.", settings.auto_grant, function(on: boolean)
             settings.auto_grant = on
             save_settings()
         end)
-        page:add_action("shop", shop_menu_label(), string.format("Scripted gun-shop storefront: buy the Katana on the Machete weapon slot for $%d from your wallet (the stock Machete catalog price). Needs Katana mode on, on foot and alive; never charges when you already own it or lack the cash.", SHOP_PRICE), function()
+        page:add_action("shop", shop_menu_label(), string.format("Scripted gun-shop storefront: buy the active weapon on its native carrier slot from your wallet. Needs weapon mode on, on foot and alive; never charges when you already own it or lack the cash."), function()
             S.shop_request = true
         end)
-        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graph in Centurion).", function()
+        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active weapon's moveset/animation kits; the selected kit is saved per weapon and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graphs in MCO kits).", function()
             cycle_kit()
         end)
-        page:add_action("sound_set", sound_set_menu_label(), "Cycles the swing/impact sound set from scripts/vi_katana/sounds: Katana (Pentapox), Blade 1H, Blade 2H, Rapier, Spear, or Off (game default only). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal clang). Saved with your settings.", function()
+        page:add_action("sound_set", sound_set_menu_label(), "Cycles the active weapon's swing/impact sound sets (WAVs under scripts/vi_katana/sounds). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal clang). Saved per weapon.", function()
             cycle_sound_set()
         end)
-        page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each sword clip to a typical native swing (or your measured swing), clamped 0.25–3×, so the 2H moveset stays in time and starts its next clip smoothly.", settings.adaptive_rate, function(on: boolean)
+        page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each attack clip to a typical native swing (or your measured swing), clamped 0.25–3×, so movesets stay in time and start the next clip smoothly.", settings.adaptive_rate, function(on: boolean)
             settings.adaptive_rate = on
             save_settings()
             refresh_labels()
         end)
-        page:add_toggle("hud", "Show Katana HUD", "Small bottom-left KATANA status while the sword is in hand.", settings.show_hud, function(on: boolean)
+        page:add_toggle("hud", "Show Katana HUD", "Small bottom-left weapon status while a melee weapon is in hand.", settings.show_hud, function(on: boolean)
             settings.show_hud = on
             save_settings()
             refresh_labels()
         end)
-        page:add_toggle("debug_overlay", "Show animation debug overlay", "Shows the active attack clip, combo step, elapsed/total time, effective rate and slow-mo multiplier above the HUD while the Katana is in hand, and logs each clip start (works with the KATANA chip hidden).", settings.debug_overlay, function(on: boolean)
+        page:add_toggle("debug_overlay", "Show animation debug overlay", "Shows the active attack clip, combo step, elapsed/total time, effective rate and slow-mo multiplier above the HUD while the active weapon is in hand, and logs each clip start (works with the HUD chip hidden).", settings.debug_overlay, function(on: boolean)
             settings.debug_overlay = on
             save_settings()
             refresh_labels()
@@ -2446,7 +3434,7 @@ if MenuBridge then
             toast("Attack debug speed: " .. debug_slow_label(settings.debug_slow))
             vise.log(TAG .. "attack debug speed: " .. debug_slow_label(settings.debug_slow))
         end)
-        page:add_toggle("blade_trace", "Blade trace impacts", "Sweeps the real katana blade during each clip's strike window and reports blade contacts: optional bonus HP damage (with the game's own hit reaction), debug log lines and optional PTFX. OFF leaves the stock Machete hit windows only.", settings.blade_trace, function(on: boolean)
+        page:add_toggle("blade_trace", "Blade trace impacts", "Sweeps the active weapon's trace profile across each whole swing and reports blade contacts: trace melee damage (with the game's own hit reaction), debug log lines and optional PTFX. OFF disables all blade-trace contacts (stock melee stays suppressed while the weapon is active).", settings.blade_trace, function(on: boolean)
             settings.blade_trace = on
             save_settings()
             refresh_labels()
@@ -2462,9 +3450,9 @@ if MenuBridge then
                 trace_debug_reset()
             end
         end)
-        page:add_action("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(settings.trace_hit_damage) or 0)) .. " HP per hit", "Cycles melee HP applied through PED::APPLY_DAMAGE_TO_PED on each new ped contact found by the blade trace (0 = trace deals no damage): 0 -> 10 -> 25 -> 50 -> 100. Default 25; the engine hit reaction/blood pipeline runs. The stock Machete hit can still add its own damage.", function()
+        page:add_action("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0)) .. " HP per hit", "Cycles melee HP applied through PED::APPLY_DAMAGE_TO_PED on each new ped contact found by the blade trace (0 = trace deals no damage): 0 -> 10 -> 25 -> 50 -> 100. Default 25; the engine hit reaction/blood pipeline runs. Only blade-trace contacts deal damage (stock carrier melee is suppressed). Saved per weapon.", function()
             local steps = { 0, 10, 25, 50, 100 }
-            local cur = math.floor(tonumber(settings.trace_hit_damage) or 0)
+            local cur = math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0)
             local nextv = 0
             for i = 1, #steps do
                 if steps[i] > cur then
@@ -2472,24 +3460,21 @@ if MenuBridge then
                     break
                 end
             end
-            settings.trace_hit_damage = nextv
-            save_settings()
+            weapon_pref_set("trace_hit_damage", nextv)
             refresh_labels()
             toast("Trace melee damage: " .. tostring(nextv) .. " HP")
         end)
-        page:add_toggle("gore", "Gore hits: blood, wounds, bleeding", "Applies the recovered BrutalFistfightsVI gore recipe on each ped blade-trace contact: staged PED::APPLY_PED_DAMAGE_PACK injury layers, PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE blood (stage 1/2/3 = 0.5/0.75/1.0) and a 30 s bleeding-wound effect (PED::_SET/_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED). Does not touch stock Machete visuals beyond adding gore.", settings.gore, function(on: boolean)
-            settings.gore = on
-            save_settings()
+        page:add_toggle("gore", "Gore hits: blood, wounds, bleeding", "Applies the recovered BrutalFistfightsVI gore recipe on each ped blade-trace contact: staged PED::APPLY_PED_DAMAGE_PACK injury layers, PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE blood (stage 1/2/3 = 0.5/0.75/1.0) and a 30 s bleeding-wound effect (PED::_SET/_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED). Does not touch stock weapon visuals beyond adding gore. Saved per weapon.", weapon_pref_get("gore"), function(on: boolean)
+            weapon_pref_set("gore", on)
             refresh_labels()
         end)
-        page:add_toggle("gore_head_explode", "Gore head burst on lethal hits", "When a trace hit is lethal (ped health before the hit <= trace melee damage), calls PED::EXPLODE_PED_HEAD(ped, Machete carrier hash) for a gory head burst.", settings.gore_head_explode, function(on: boolean)
-            settings.gore_head_explode = on
-            save_settings()
+        page:add_toggle("gore_head_explode", "Gore head burst on lethal hits", "When a trace hit is lethal (ped health before the hit <= trace melee damage), calls PED::EXPLODE_PED_HEAD(ped, active carrier hash) for a gory head burst. Saved per weapon.", weapon_pref_get("gore_head_explode"), function(on: boolean)
+            weapon_pref_set("gore_head_explode", on)
             refresh_labels()
         end)
-        page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = none). Added on top of Trace melee damage and stock Machete hits.", function()
+        page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = none). Added on top of Trace melee damage. Saved per weapon.", function()
             local steps = { 0, 5, 10, 15, 25 }
-            local cur = math.floor(tonumber(settings.trace_damage) or 0)
+            local cur = math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)
             local nextv = 0
             for i = 1, #steps do
                 if steps[i] > cur then
@@ -2497,14 +3482,13 @@ if MenuBridge then
                     break
                 end
             end
-            settings.trace_damage = nextv
-            save_settings()
+            weapon_pref_set("trace_damage", nextv)
             refresh_labels()
             toast("Trace bonus damage: " .. tostring(nextv) .. " HP")
         end)
-        page:add_action("status", "Log Katana status", "Write the active weapon, prop and attack state to the log.", function()
+        page:add_action("status", "Log weapon status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
-                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s)",
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s) weapon=%s",
                 tostring(S.active),
                 if prop.obj then "attached" else if prop.pending then "spawning" else "none",
                 tostring(S.weapon_hidden),
@@ -2522,7 +3506,8 @@ if MenuBridge then
                 trace.damage_dealt,
                 trace.gore_ops,
                 trace.head_bursts,
-                active_kit.id
+                active_kit.id,
+                active_weapon.id
             ))
         end)
     end)
@@ -2575,7 +3560,7 @@ vise.ui.on_hud(function()
     end
     if settings.show_hud and S.active and S.toast_t <= 0 then
         local sub = if S.attack then "COMBO " .. tostring(S.attack.step + 1) else "RT / LMB attack"
-        bottom = draw_chip("KATANA", sub, { 0.86, 0.25, 0.20 }, 0.92, bottom) - gap
+        bottom = draw_chip(string.upper(active_weapon.label), sub, { 0.86, 0.25, 0.20 }, 0.92, bottom) - gap
     end
     if settings.debug_overlay and S.active then
         local title, detail = debug_attack_readout(S.attack, S.clock, settings.debug_slow, active_kit.label)
@@ -2592,7 +3577,7 @@ vise.ui.on_hud(function()
     end
     if S.toast_t > 0 and S.toast ~= "" then
         local a = math.min(1, S.toast_t / 0.25)
-        draw_chip("VI KATANA", S.toast, { 0.86, 0.70, 0.32 }, a, bottom)
+        draw_chip(if active_weapon.id == KATANA_ID then "VI KATANA" else string.format("VI MELEE · %s", string.upper(active_weapon.label)), S.toast, { 0.86, 0.70, 0.32 }, a, bottom)
     end
 end)
 
@@ -2615,4 +3600,19 @@ vise.on_unload(function(reason: string)
     cleanup(S.ped, true)
 end)
 
-vise.log(TAG .. "ready: Katana weapon mode on the Machete slot (kit " .. active_kit.label .. ", standalone VISE plugin)")
+vise.log(TAG .. string.format("ready: %s weapon mode on the %s slot (kit %s, standalone VISE plugin)",
+    active_weapon.label, active_weapon.carrier_label, active_kit.label))
+
+-- Broadcast runtime readiness for weapon packs. A pack that loads later can emit
+-- "vi_katana:pack_hello" to receive this again (and replay its registration).
+do
+    local ok = pcall(vise.events.emit, "vi_katana:runtime_ready", {
+        api = PACK_API_VERSION,
+        plugin = "vi-katana",
+        version = "1.4.0",
+        events = { "vi_katana:register_pack", "vi_katana:kit", "vi_katana:sound", "vi_katana:weapon", "vi_katana:trace_profile" },
+    })
+    if ok then
+        vise.log(TAG .. "runtime ready: melee pack API v" .. tostring(PACK_API_VERSION))
+    end
+end

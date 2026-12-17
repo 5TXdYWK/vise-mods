@@ -199,14 +199,98 @@ static void test_arc_sweep()
     CHECK(!fb.valid && fb.steps == 1);
 }
 
+static void test_parse_samples()
+{
+    std::vector<vktrace::V3f> s;
+    CHECK(vktrace::parse_samples("0.018,0.28,0.0004;0.0704,0.8925,0.002", s));
+    CHECK(s.size() == 2);
+    CHECK(std::fabs(s[0].x - 0.018f) < 1e-6f && std::fabs(s[0].y - 0.28f) < 1e-6f && std::fabs(s[0].z - 0.0004f) < 1e-7f);
+    CHECK(std::fabs(s[1].x - 0.0704f) < 1e-6f && std::fabs(s[1].y - 0.8925f) < 1e-6f);
+
+    // single sample + whitespace + trailing semicolon
+    CHECK(vktrace::parse_samples(" 1, 2,3 ; ", s));
+    CHECK(s.size() == 1 && s[0].x == 1.0f && s[0].y == 2.0f && s[0].z == 3.0f);
+
+    // default built-in katana profile still yields 9 samples
+    vktrace::default_samples(s);
+    CHECK(s.size() == static_cast<size_t>(vktrace::kSamples));
+    CHECK(s.size() == 9 && std::fabs(s[8].y - 0.8925f) < 1e-6f);
+
+    // malformed / empty / non-finite / too many points are rejected
+    CHECK(!vktrace::parse_samples("", s));
+    CHECK(s.empty());
+    CHECK(!vktrace::parse_samples("1,2", s));
+    CHECK(!vktrace::parse_samples("1,2,3;4,5", s));
+    CHECK(!vktrace::parse_samples("1,2,3,4,5,6", s));
+    CHECK(!vktrace::parse_samples("1,2,nan", s));
+    CHECK(!vktrace::parse_samples("1,2,inf", s));
+    CHECK(!vktrace::parse_samples("1,2,3;garbage", s));
+    std::string many;
+    for (int i = 0; i <= vktrace::kMaxSamples; ++i) {
+        if (i)
+            many += ';';
+        many += "0,0,1";
+    }
+    CHECK(!vktrace::parse_samples(many, s));
+    CHECK(s.empty());
+    // exactly the cap is accepted
+    many.clear();
+    for (int i = 0; i < vktrace::kMaxSamples; ++i) {
+        if (i)
+            many += ';';
+        many += "0,0,1";
+    }
+    CHECK(vktrace::parse_samples(many, s));
+    CHECK(s.size() == static_cast<size_t>(vktrace::kMaxSamples));
+
+    // clip names: flat and safe pack subfolders are accepted; traversal/odd bytes are rejected
+    CHECK(vktrace::valid_clip_name("katana_attack_right"));
+    CHECK(vktrace::valid_clip_name("MyPack/attack-1"));
+    CHECK(!vktrace::valid_clip_name(""));
+    CHECK(!vktrace::valid_clip_name("/abs/clip"));
+    CHECK(!vktrace::valid_clip_name("pack/"));
+    CHECK(!vktrace::valid_clip_name("pack//clip"));
+    CHECK(!vktrace::valid_clip_name("../escape"));
+    CHECK(!vktrace::valid_clip_name("pack/../clip"));
+    CHECK(!vktrace::valid_clip_name("pack\\clip"));
+    CHECK(!vktrace::valid_clip_name("pack/clip.vian"));
+    CHECK(!vktrace::valid_clip_name("pack/clip name"));
+}
+
+static void test_stagger_ms()
+{
+    CHECK(vktrace::stagger_ms(2.0f, false, false) == 250);
+    CHECK(vktrace::stagger_ms(34.0f, false, false) == 500);
+    CHECK(vktrace::stagger_ms(34.0f, false, true) == 1000);
+    CHECK(vktrace::stagger_ms(20.0f, true, false) >= vktrace::stagger_ms(20.0f, false, false));
+    CHECK(vktrace::stagger_ms(200.0f, true, true) == 1000);
+    CHECK(vktrace::stagger_ms(std::nanf(""), false, false) == 250);
+}
+
+static void test_dismember_chance()
+{
+    CHECK(vktrace::dismember_chance(2.4f, false) == 0.0f);
+    CHECK(vktrace::dismember_chance(8.0f, false) == 0.0f);
+    CHECK(vktrace::dismember_chance(30.0f, false) > 0.5f);
+    CHECK(vktrace::dismember_chance(30.0f, true) >= vktrace::dismember_chance(30.0f, false));
+    CHECK(vktrace::dismember_chance(8.0f, true) > 0.0f);
+    CHECK(vktrace::dismember_chance(200.0f, true) <= 0.85f);
+    CHECK(vktrace::dismember_chance(-1.0f, true) == 0.0f);
+    CHECK(vktrace::dismember_chance(std::nanf(""), false) == 0.0f);
+    CHECK(vktrace::dismember_chance(INFINITY, false) == 0.0f);
+}
+
 int main()
 {
     test_parse_windows();
     test_window_active();
     test_clip_progress();
     test_blade_samples();
+    test_parse_samples();
     test_no_tunnel();
     test_arc_sweep();
+    test_dismember_chance();
+    test_stagger_ms();
     if (g_fail == 0)
         std::printf("test_trace: ALL PASS\n");
     else

@@ -130,9 +130,27 @@ In `scripts/vi_katana.luau` (`TRACE_HIT` handler, gore section):
   then `PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED(ped, 0.75/1.0)` on subsequent hits (30 s refresh).
 * `PED::EXPLODE_PED_HEAD(ped, CARRIER)` when a trace hit would be lethal (`hp_before <= damage`),
   behind `gore_head_explode` (default on).
-* GoreVI's three engine byte patches are **not** applied by this mod (they are global, build-locked
-  and assume no other patcher). Run GoreVI.asi if you want engine limb dismemberment; its patches
-  are skipped safely if bytes do not match.
+* Ped trace hits request a short scripted ragdoll stagger in the plugin through
+  `PED::_REQUEST_RAGDOLL_FOR_PED(ped, &RagdollParams)` (`typeHash = 0xE7A8CDF1` "script",
+  `min_ms`/`max_ms` from `trace_core.hpp::stagger_ms(speed, power)`: 250-500 ms min,
+  450-1000 ms max, longer for fast/power hits). `PED::_TRIGGER_PED_FLINCH_AT_COORD` was
+  tried first and removed: it is an AI reaction cue (blackboard/ambient reaction state) and
+  ambient NPCs did not visibly play it on a trace hit.
+* Limb dismemberment: the plugin registers a VISE function hook on the engine's
+  weapon-dismemberment chance lookup at RVA `0x01ACEE60` (same target GoreVI redirects at its
+  sole caller `0x26D8971`; the function reads an eligibility key from `[rdx]`, resolves the
+  per-weapon `{threshold, chance}` table and returns the chance for the incoming amount in
+  `xmm2`). When a blade-trace ped hit is emitted and the weapon's `gore` pref is on, the plugin
+  arms `(chance, 500 ms deadline)` from blade speed and the clip `power` flag
+  (`trace_core.hpp::dismember_chance`: 0 at <= 12 m/s normal / <= 6 m/s power, linear ramp to
+  0.85 at 34 m/s / 22 m/s). The detour returns that chance for the next eligible engine roll,
+  logs `dismember roll chance=... incoming=...`, and calls the original function untouched
+  otherwise. Unlike GoreVI this is not a game byte patch and only affects our own trace hits;
+  if registration fails it logs `dismemberment chance not hooked` and stock chance applies.
+* GoreVI's three engine byte patches are **not** applied by this mod (they are global,
+  build-locked and assume no other patcher). If GoreVI is loaded, its call-site trampoline can
+  bypass our hook for eligible weapons (its global chance wins).
 
 Settings: `gore` (default true), `gore_head_explode` (default true); menu toggles "Gore hits: blood,
-wounds, bleeding" and "Gore head burst on lethal hits".
+wounds, bleeding" and "Gore head burst on lethal hits". The `gore` pref also gates the plugin's
+dismemberment arming; hit reactions are always on for ped trace hits.

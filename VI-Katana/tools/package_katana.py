@@ -71,6 +71,15 @@ def main():
             add(zf, os.path.join(ROOT, "plugins", "texswap", name), "plugins/texswap/" + name)
         add(zf, os.path.join(ROOT, "README.md"), "README.md")
         add(zf, os.path.join(ROOT, "LICENSE"), "LICENSE")
+        pack_doc = os.path.join(ROOT, "docs", "MELEE_PACKS.md")
+        if os.path.isfile(pack_doc):
+            add(zf, pack_doc, "docs/MELEE_PACKS.md")
+        stock_doc = os.path.join(ROOT, "docs", "STOCK_MELEE.md")
+        if os.path.isfile(stock_doc):
+            add(zf, stock_doc, "docs/STOCK_MELEE.md")
+        template = os.path.join(ROOT, "examples", "melee_pack_template.luau")
+        if os.path.isfile(template):
+            add(zf, template, "examples/melee_pack_template.luau")
     print("wrote", ZIP_PATH, os.path.getsize(ZIP_PATH), "bytes")
 
 

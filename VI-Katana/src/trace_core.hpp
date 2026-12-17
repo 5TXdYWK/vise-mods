@@ -5,13 +5,16 @@
 // time 0 is frame 0, time pose_duration is the last frame). Sweep/blade geometry:
 //
 //   blade local frame (prop model space, metres): grip/origin at 0, blade along +Y, edge +X,
-//   flats +-Z. Sample points sit on the cutting edge polyline measured from the blade mesh
-//   rings of assets/katana/frost_spirit.obj (material frost_spirit_blade, y 0.1706..0.8925):
+//   flats +-Z. The controller supplies per-weapon sample points in that same prop-local frame
+//   on the `vi_katana:pose` play event (`trace_samples = "x,y,z;x,y,z;..."`, 1..kMaxSamples).
+//   kBladeSamples below is the built-in katana fallback (used when an older controller omits
+//   `trace_samples`) measured from assets/katana/frost_spirit.obj blade material rings
+//   (y 0.1706..0.8925):
 //     y=0.28 x=+0.0180 (interpolated just above the guard, which ends at y~0.256)
 //     y=0.3364 x=+0.0193 | y=0.4385 x=+0.0244 | y=0.541 x=+0.0313 | y=0.640 x=+0.0406
 //     y=0.739 x=+0.0515 | y=0.823 x=+0.0624 | y=0.8718 x=+0.0694 | tip y=0.8925 x=+0.0704
-//   The 9 samples span 0.28..0.89 m from the grip with radial gaps <= 0.103 m (was 4 samples,
-//   0.22 m gaps); nothing samples the guard/ricasso below y=0.28.
+//   The 9 fallback samples span 0.28..0.89 m from the grip with radial gaps <= 0.103 m (was 4
+//   samples, 0.22 m gaps); nothing samples the guard/ricasso below y=0.28.
 //
 //   Between two ticks the prop moves as a rigid body. The plugin also samples three prop
 //   anchors (origin, +X, +Y) each tick, reconstructs the relative rotation/translation from the
@@ -31,6 +34,7 @@
 namespace vktrace {
 
 constexpr int kSamples = 9;
+constexpr int kMaxSamples = 32;
 constexpr float kBladeSamples[kSamples][3] = {
     {0.0180f, 0.2800f, 0.0004f}, // just above the guard
     {0.0193f, 0.3364f, 0.0008f},
@@ -116,6 +120,88 @@ inline bool vnorm(V3f a, V3f& out)
         return false;
     out = vmul(a, 1.0f / l);
     return true;
+}
+
+// Clip names may contain forward-slash subfolders ("pack/attack_right"); no absolute paths,
+// backslashes, "..", empty segments or characters outside [A-Za-z0-9_/-].
+inline bool valid_clip_name(const std::string& n)
+{
+    if (n.empty() || n.size() > 160 || n.front() == '/' || n.back() == '/')
+        return false;
+    if (n.find("..") != std::string::npos || n.find("//") != std::string::npos)
+        return false;
+    for (const char c : n) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                        c == '/';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+// Parses prop-local blade sample points "x,y,z;x,y,z;..." (metres). Accepts 1..max_count
+// finite points; rejects empty, malformed, non-finite or oversized strings.
+inline bool parse_samples(const std::string& s, std::vector<V3f>& out, int max_count = kMaxSamples)
+{
+    out.clear();
+    if (max_count <= 0 || s.empty() || s.size() > 4096)
+        return false;
+    const char* p = s.c_str();
+    for (;;) {
+        float v[3] = {0.0f, 0.0f, 0.0f};
+        for (int k = 0; k < 3; ++k) {
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            char* end = nullptr;
+            v[k] = std::strtof(p, &end);
+            if (end == p || !std::isfinite(v[k])) {
+                out.clear();
+                return false;
+            }
+            p = end;
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            if (k < 2) {
+                if (*p != ',') {
+                    out.clear();
+                    return false;
+                }
+                ++p;
+            }
+        }
+        if (static_cast<int>(out.size()) >= max_count) {
+            out.clear();
+            return false;
+        }
+        out.push_back(V3f{v[0], v[1], v[2]});
+        if (*p == ';') {
+            ++p;
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            if (*p == '\0')
+                break;
+            continue;
+        }
+        if (*p == '\0')
+            break;
+        out.clear();
+        return false;
+    }
+    if (out.empty()) {
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+// Built-in katana edge samples (used as the plugin fallback when a play event omits
+// `trace_samples`, and by the katana profile).
+inline void default_samples(std::vector<V3f>& out)
+{
+    out.clear();
+    out.reserve(kSamples);
+    for (int i = 0; i < kSamples; ++i)
+        out.push_back(V3f{kBladeSamples[i][0], kBladeSamples[i][1], kBladeSamples[i][2]});
 }
 
 // Orthonormal prop frame built from three local anchors: origin, a point on local +X, a point on
@@ -236,6 +322,36 @@ inline ArcSweep arc_between(const RigidFrame& fp, const RigidFrame& fc)
     a.steps = arc_steps(a.angle);
     a.valid = true;
     return a;
+}
+
+// Short scripted ragdoll stagger for a ped blade-trace hit (milliseconds); fast/power
+// hits stagger longer. Returns min duration when max_ms is false, else max duration.
+inline int stagger_ms(float speed, bool power, bool max_ms)
+{
+    float t = (speed - 4.0f) / 30.0f;
+    if (!(t > 0.0f) || !std::isfinite(t))
+        t = 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    if (power)
+        t = std::fmin(1.0f, t + 0.25f);
+    return max_ms ? 450 + static_cast<int>(550.0f * t) : 250 + static_cast<int>(250.0f * t);
+}
+
+// Engine dismemberment chance for one blade-trace ped hit: slow taps never dismember,
+// fast swings ramp to 0.85, and power/charge/sprint clips use a lower speed curve.
+inline float dismember_chance(float speed, bool power)
+{
+    if (!(speed > 0.0f) || !std::isfinite(speed))
+        return 0.0f;
+    const float lo = power ? 6.0f : 12.0f;
+    const float hi = power ? 22.0f : 34.0f;
+    float t = (speed - lo) / (hi - lo);
+    if (!(t > 0.0f))
+        return 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    return 0.85f * t;
 }
 
 // Position of a point rigidly attached to the prop at fraction s in [0,1] of the tick's motion.

@@ -10,14 +10,21 @@
 // the clip's 66 RAGE-style bones onto the live ped skeleton.
 //
 // Script event API (vise.events):
-//   emit("vi_katana:pose", { cmd = "play", clip = "katana_attack_right",
+//   emit("vi_katana:pose", { cmd = "play", clip = "katana_attack_right", or "pack/clip"
 //                            ped = <32 hex handle>, blend = "0.08" (optional seconds),
-//                            rate = "1.0" (optional), loop = "0"/"1" })
+//                            rate = "1.0" (optional), loop = "0"/"1",
+//                            trace = "0.0:1.0" (optional window),
+//                            prop = <32 hex handle>, swing = "1",
+//                            trace_samples = "x,y,z;x,y,z;..." (optional prop-local edge points,
+//                            1..32; omitted = built-in katana samples) })
 //   emit("vi_katana:pose", { cmd = "stop", ped = <32 hex handle> })   (no ped: stop all)
 //   emit("vi_katana:pose", { cmd = "rate", ped = <32 hex handle>, rate = "1.5" })
 //   emit("vi_katana:pose", { cmd = "hello" })
+//   emit("vi_katana:sfx",  { cmd = "play", name = "pack/swing_01.wav", vol = "0.85", pitch = "1.0" })
+//   emit("vi_katana:sfx",  { cmd = "stop" })
 // Status comes back on "vi_katana:pose_status": ready / prepared / lost / stopped.
-// Clip files live in <runner>/scripts/vi_katana/poses/<clip>.vian.
+// Clip files live in <runner>/scripts/vi_katana/poses/<clip>.vian (`clip` may contain safe
+// subfolders such as "my_pack/attack_right"); WAVs resolve under scripts/vi_katana/sounds/.
 
 #include <vise.hpp>
 
@@ -60,6 +67,11 @@ constexpr uint8_t kClothJobStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 
 constexpr uint64_t kExprJobRva = 0x0435EC20u;
 constexpr uint8_t kExprJobStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC};
 constexpr uint64_t kSkelCompIdxRva = 0x0AB7F600u;
+// Ped weapon dismemberment chance lookup (single caller: 0x26D8971 inside the weapon-hit
+// response). float (const void* context, const void* weaponKey, float incomingDamage).
+constexpr uint64_t kDismemberChanceRva = 0x01ACEE60u;
+constexpr uint8_t kDismemberChanceStart[] = {0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29,
+                                             0x74, 0x24, 0x20, 0xC5, 0xF8, 0x28, 0xF2};
 
 // Verified GTA VI 1.0.2.1 native hashes (VISE profiles/natives.1.0.2.1.json), invoked through the
 // VISE host on the script tick thread to advance the ped capsule by a clip's root-motion curve.
@@ -75,7 +87,7 @@ constexpr uint64_t kNatGetOffsetFromEntityInWorld = 0x4F1ED7B7E7660CD7ull; // h,
 constexpr uint64_t kNatStartSyncLosProbe = 0x5CE1AA79C886F927ull;           // v3,v3,i32,h,i32->i32
 constexpr uint64_t kNatGetShapeTestResult = 0xAEF704E212175383ull;           // i32,ptr,ptr,ptr,ptr,b->u32
 constexpr uint64_t kNatGetEntityType = 0x5B994B1F68096953ull;               // h->u32 (1 ped, 2 vehicle, 3 object)
-constexpr int kTraceSamples = vktrace::kSamples;
+constexpr uint64_t kNatRequestRagdollForPed = 0x54B629567F80CD9Aull;      // h,u64->b (u64 = RagdollParams*)
 constexpr int kTraceMaxEventsPerWindow = vktrace::kMaxEventsPerWindow;
 using TraceVec3 = vktrace::Vec3w;
 
@@ -87,11 +99,14 @@ struct TraceSlot {
     std::vector<std::pair<float, float>> win; // clip-progress fraction intervals
     uint8_t prop[16]{};
     bool has_prop = false;
+    std::vector<vise::Vec3> samples; // prop-local edge sample points (1..kMaxSamples)
+    bool gore = true;                // ped hits may dismember (controller `gore` pref)
+    bool power = false;              // heavy/power/charge/sprint swing (controller `power`)
     // runtime (script tick thread only)
     bool in_window = false;
     bool prev_valid = false;
-    vise::Vec3 prev[kTraceSamples]{};
-    vise::Vec3 prev_anchor[3]{}; // previous tick's prop origin, +X anchor, +Y anchor (world)
+    std::vector<vise::Vec3> prev;     // previous tick's world sample positions (same size as samples)
+    vise::Vec3 prev_anchor[3]{};      // previous tick's prop origin, +X anchor, +Y anchor (world)
     std::vector<std::string> hit_keys; // per-window dedupe keys (entity bytes or world cell)
     int events = 0;
     double last_wall = 0.0;
@@ -115,6 +130,7 @@ using HandleToEntityFn = void*(const void* handle16);
 using PedSkeletonFn = void*(void* ped);
 using BoneIndexFn = int(void* ped, uint32_t tag);
 using ParentOfFn = int(void* state, int bone);
+using DismemberChanceFn = float(const void* context, const void* weapon_key, float incoming);
 
 enum PassKind : int { kPassPose = 0, kPassCloth = 1, kPassExpr = 2, kPassFastPose = 3 };
 
@@ -259,13 +275,19 @@ struct SfxEngine {
 struct Plugin {
     vise::Host host{nullptr};
     uint64_t base = 0;
-    vise_handle_t hook{}, fast_pose_hook{}, cloth_hook{}, expr_hook{}, tick{}, sub{}, sub_sfx{};
+    vise_handle_t hook{}, fast_pose_hook{}, cloth_hook{}, expr_hook{}, dismember_hook{}, tick{}, sub{}, sub_sfx{};
     SfxEngine sfx;
     bool sfx_warned = false; // one warning for the first audio failure
     EvalPoseFn* original = nullptr;
     JobFn* fast_pose_original = nullptr;
     JobFn* cloth_original = nullptr;
     JobFn* expr_original = nullptr;
+    DismemberChanceFn* dismember_original = nullptr;
+    std::atomic<uint32_t> dismember_armed{0};
+    std::atomic<uint32_t> dismember_rolls{0};
+    std::atomic<float> dismember_chance{0.0f};
+    std::atomic<uint64_t> dismember_until_ms{0};
+    bool dismember_miss_warned = false;
     HandleToEntityFn* handle_to_entity = nullptr;
     PedSkeletonFn* ped_skeleton = nullptr;
     BoneIndexFn* bone_index = nullptr;
@@ -283,6 +305,7 @@ struct Plugin {
     std::atomic<int> npc_cloth_hits{0};
     bool motion_warned = false; // native invoke failure logged once (root motion)
     bool trace_warned = false;  // native invoke failure logged once (blade trace)
+    bool stagger_warned = false; // ragdoll stagger rejection logged once (blade trace)
 };
 Plugin g;
 
@@ -1974,12 +1997,21 @@ void free_retired()
     }
 }
 
+std::wstring clip_path_of(const std::string& name)
+{
+    std::wstring rel(name.begin(), name.end());
+    for (wchar_t& ch : rel)
+        if (ch == L'/')
+            ch = L'\\';
+    return g.poses_dir + rel + L".vian";
+}
+
 std::shared_ptr<const Clip> get_clip(const std::string& name, std::string& err)
 {
     if (auto it = g.clips.find(name); it != g.clips.end())
         return it->second;
     auto c = std::make_shared<Clip>();
-    const std::wstring path = g.poses_dir + std::wstring(name.begin(), name.end()) + L".vian";
+    const std::wstring path = clip_path_of(name);
     err.clear();
     if (c->load(path.c_str(), err)) {
         g.clips[name] = c;
@@ -2000,11 +2032,10 @@ Slot* slot_of(const uint8_t handle[16])
 
 Slot* play(const std::string& clip_name, const uint8_t handle[16], bool from_loop, float blend_override, float rate_override)
 {
-    for (char c : clip_name)
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
-            plog(VISE_LOG_WARN, "vi-katana: bad clip name");
-            return nullptr;
-        }
+    if (!vktrace::valid_clip_name(clip_name)) {
+        plog(VISE_LOG_WARN, "vi-katana: bad clip name");
+        return nullptr;
+    }
     std::string err;
     std::shared_ptr<const Clip> clip = get_clip(clip_name, err);
     if (!clip) {
@@ -2120,11 +2151,25 @@ void arm_trace(Slot* sl, std::string_view json)
         return;
     if (!vktrace::parse_windows(tr, ts.win))
         return;
+    std::vector<vktrace::V3f> local;
+    const std::string tsamples = json_str(json, "trace_samples");
+    if (tsamples.empty()) {
+        vktrace::default_samples(local); // older controller: keep built-in katana edge
+    } else if (!vktrace::parse_samples(tsamples, local)) {
+        plog(VISE_LOG_WARN, "vi-katana: trace not armed: invalid trace_samples");
+        return;
+    }
+    ts.samples.resize(local.size());
+    for (size_t i = 0; i < local.size(); ++i)
+        ts.samples[i] = vise::Vec3{local[i].x, local[i].y, local[i].z};
     std::memcpy(ts.prop, propb, 16);
     ts.has_prop = true;
     ts.clip = json_str(json, "clip");
     ts.swing = json_str(json, "swing");
-    plog(VISE_LOG_INFO, "vi-katana: trace armed %s swing=%s (%zu interval(s))", ts.clip.c_str(), ts.swing.c_str(), ts.win.size());
+    ts.gore = json_str(json, "gore") != "0";
+    ts.power = json_str(json, "power") == "1";
+    plog(VISE_LOG_INFO, "vi-katana: trace armed %s swing=%s (%zu sample(s), %zu interval(s), gore=%d power=%d)",
+         ts.clip.c_str(), ts.swing.c_str(), ts.samples.size(), ts.win.size(), ts.gore ? 1 : 0, ts.power ? 1 : 0);
 }
 
 bool native_push_ptr(vise::NativeCall& c, const void* p)
@@ -2154,12 +2199,67 @@ void trace_emit(TraceSlot& ts, const Active* a, int sample, const char* kind, co
     g.host.emit_event("vi_katana:trace_hit", buf, VISE_EVENT_EMIT_NONE);
 }
 
-void trace_debug_emit(const TraceSlot& ts, const Active* a, float u, const vise::Vec3 cur[], const vise::Vec3 prev[],
-                      bool has_prev)
+struct RagdollParams {
+    uint32_t type_hash;
+    int32_t min_ms;
+    int32_t max_ms;
+    int32_t mode;
+};
+
+void request_stagger(const vise::NativeHandle& ent, float speed, bool power)
 {
+    if (!g.host.has_natives())
+        return;
+    // PED::_REQUEST_RAGDOLL_FOR_PED(ped, RagdollParams*) - type hash 0xE7A8CDF1 = "script".
+    // The stock flinch native (PED::_TRIGGER_PED_FLINCH_AT_COORD) is an AI reaction cue
+    // that ambient peds did not visibly play on a trace hit, so the stagger is a short
+    // scripted ragdoll instead.
+    RagdollParams params{0xE7A8CDF1u, vktrace::stagger_ms(speed, power, false),
+                         vktrace::stagger_ms(speed, power, true), 0};
+    vise::NativeCall c;
+    c.push_handle(ent);
+    c.push_u64(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&params)));
+    if (g.host.invoke_native(kNatRequestRagdollForPed, c) == VISE_OK) {
+        if (!c.return_bool(0) && !g.stagger_warned) {
+            g.stagger_warned = true;
+            plog(VISE_LOG_WARN, "vi-katana: ped stagger ragdoll request rejected");
+        }
+    }
+}
+
+void arm_dismember(const TraceSlot& ts, float speed)
+{
+    if (!ts.gore)
+        return;
+    g.dismember_chance.store(vktrace::dismember_chance(speed, ts.power), std::memory_order_relaxed);
+    g.dismember_until_ms.store(GetTickCount64() + 500, std::memory_order_relaxed);
+    g.dismember_rolls.store(0, std::memory_order_relaxed);
+    g.dismember_armed.store(1, std::memory_order_release);
+}
+
+float on_dismember_chance(const void* context, const void* weapon_key, float incoming)
+{
+    if (g.dismember_armed.load(std::memory_order_acquire) != 0 &&
+        GetTickCount64() <= g.dismember_until_ms.load(std::memory_order_relaxed)) {
+        const uint32_t key = weapon_key ? *reinterpret_cast<const uint32_t*>(weapon_key) : 0u;
+        if (key != 0u) {
+            const float chance = g.dismember_chance.load(std::memory_order_relaxed);
+            g.dismember_rolls.fetch_add(1, std::memory_order_relaxed);
+            plog(VISE_LOG_INFO, "vi-katana: dismember roll chance=%.2f incoming=%.0f", chance, incoming);
+            return chance;
+        }
+    }
+    return g.dismember_original ? g.dismember_original(context, weapon_key, incoming) : 0.0f;
+}
+
+void trace_debug_emit(const TraceSlot& ts, const Active* a, float u, const std::vector<vise::Vec3>& cur,
+                      const std::vector<vise::Vec3>& prev, bool has_prev)
+{
+    if (cur.empty())
+        return;
     char num[32];
     std::string s;
-    s.reserve(768);
+    s.reserve(96 + cur.size() * 36);
     s += R"({"cmd":"debug","swing":")";
     s += ts.swing;
     s += R"(","clip":")";
@@ -2171,18 +2271,19 @@ void trace_debug_emit(const TraceSlot& ts, const Active* a, float u, const vise:
     s += has_prev ? "true" : "false";
     const auto coord = [](const vise::Vec3& v, int j) { return j == 0 ? v.x : (j == 1 ? v.y : v.z); };
     s += R"(,"prev":[)";
-    for (int i = 0; i < kTraceSamples; ++i) {
+    for (size_t i = 0; i < cur.size(); ++i) {
+        const vise::Vec3& p = i < prev.size() ? prev[i] : cur[i];
         if (i)
             s += ',';
         for (int j = 0; j < 3; ++j) {
             if (j)
                 s += ',';
-            std::snprintf(num, sizeof(num), "%.4f", coord(prev[i], j));
+            std::snprintf(num, sizeof(num), "%.4f", coord(p, j));
             s += num;
         }
     }
     s += R"(],"cur":[)";
-    for (int i = 0; i < kTraceSamples; ++i) {
+    for (size_t i = 0; i < cur.size(); ++i) {
         if (i)
             s += ',';
         for (int j = 0; j < 3; ++j) {
@@ -2211,6 +2312,11 @@ void tick_trace(Slot& sl, int index)
     }
     if (a->t_stop.load(std::memory_order_acquire) > 0.0 || a->finished.load(std::memory_order_acquire) ||
         a->prep.load(std::memory_order_acquire) != 1) {
+        reset_run();
+        return;
+    }
+    const size_t sample_count = ts.samples.size();
+    if (sample_count == 0) {
         reset_run();
         return;
     }
@@ -2244,11 +2350,11 @@ void tick_trace(Slot& sl, int index)
             return;
         }
     }
-    vise::Vec3 cur[kTraceSamples];
-    for (int i = 0; i < kTraceSamples; ++i) {
+    std::vector<vise::Vec3> cur(sample_count);
+    for (size_t i = 0; i < sample_count; ++i) {
         vise::NativeCall c;
         c.push_handle(prop);
-        c.push_vec3(vise::Vec3{vktrace::kBladeSamples[i][0], vktrace::kBladeSamples[i][1], vktrace::kBladeSamples[i][2]});
+        c.push_vec3(ts.samples[i]);
         if (g.host.invoke_native(kNatGetOffsetFromEntityInWorld, c) != VISE_OK) {
             ts.prev_valid = false;
             return;
@@ -2280,8 +2386,7 @@ void tick_trace(Slot& sl, int index)
     const double now = now_s();
     if (!ts.prev_valid) {
         // first tick inside a window only seeds the previous blade pose (never sweep from stale data)
-        for (int i = 0; i < kTraceSamples; ++i)
-            ts.prev[i] = cur[i];
+        ts.prev = cur;
         for (int k = 0; k < 3; ++k)
             ts.prev_anchor[k] = cur_anchor[k];
         ts.prev_valid = true;
@@ -2299,11 +2404,8 @@ void tick_trace(Slot& sl, int index)
     const vktrace::ArcSweep arc = vktrace::arc_between(fp, fc);
     const int steps = arc.steps; // 1 for small rotations, up to kArcMaxSteps on fast ticks
 
-    vise::Vec3 p0s[kTraceSamples];
-    for (int i = 0; i < kTraceSamples; ++i) {
-        p0s[i] = ts.prev[i];
-        ts.prev[i] = cur[i];
-    }
+    std::vector<vise::Vec3> p0s = ts.prev;
+    ts.prev = cur;
     for (int k = 0; k < 3; ++k)
         ts.prev_anchor[k] = cur_anchor[k];
 
@@ -2384,11 +2486,15 @@ void tick_trace(Slot& sl, int index)
         ts.hits++;
         ts.events++;
         trace_emit(ts, a, sample, kind, ent, coords, normal, speed, u);
+        if (kind[0] == 'p' && kind[1] == 'e' && kind[2] == 'd') {
+            request_stagger(ent, speed, ts.power);
+            arm_dismember(ts, speed);
+        }
         return ts.events < kTraceMaxEventsPerWindow;
     };
 
     bool keep_going = true;
-    for (int i = 0; i < kTraceSamples && keep_going; ++i) {
+    for (size_t i = 0; i < sample_count && keep_going; ++i) {
         const vise::Vec3 p0 = p0s[i];
         const vise::Vec3 p1 = cur[i];
         const float fdx = p1.x - p0.x, fdy = p1.y - p0.y, fdz = p1.z - p0.z;
@@ -2401,7 +2507,7 @@ void tick_trace(Slot& sl, int index)
         for (int k = 1; k <= steps; ++k) {
             const float s = static_cast<float>(k) / static_cast<float>(steps);
             const vktrace::V3f seg_b = (k == steps) ? cur3 : vktrace::arc_point(arc, prev3, s);
-            if (!sweep_segment(seg_a, seg_b, i, speed)) {
+            if (!sweep_segment(seg_a, seg_b, static_cast<int>(i), speed)) {
                 keep_going = false;
                 break;
             }
@@ -2415,7 +2521,7 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
     const std::string_view json(payload.data ? payload.data : "", payload.len);
     const std::string cmd = json_str(json, "cmd");
     if (cmd == "hello") {
-        status(R"({"cmd":"ready","version":"1.3.0","trace":"1","sfx":"1"})");
+        status(R"({"cmd":"ready","version":"1.4.0","trace":"1","trace_samples":"1","sfx":"1","api":"2"})");
         return;
     }
     if (cmd == "play") {
@@ -2733,6 +2839,14 @@ void VISE_CALL on_tick(void*, double)
             new_hi = i + 1;
     }
     g.slot_hi.store(new_hi, std::memory_order_release);
+    if (g.dismember_armed.load(std::memory_order_acquire) != 0 &&
+        GetTickCount64() > g.dismember_until_ms.load(std::memory_order_relaxed)) {
+        g.dismember_armed.store(0, std::memory_order_release);
+        if (g.dismember_rolls.load(std::memory_order_relaxed) == 0 && !g.dismember_miss_warned) {
+            g.dismember_miss_warned = true;
+            plog(VISE_LOG_INFO, "vi-katana: dismember roll not reached for the last ped hit");
+        }
+    }
     free_retired();
     sfx_tick();
 }
@@ -2755,7 +2869,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return st;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto st = vise::fill_info(info, "vi-katana", "1.3.0", "VI Katana"); st != VISE_OK)
+    if (const auto st = vise::fill_info(info, "vi-katana", "1.4.0", "VI Katana"); st != VISE_OK)
         return st;
     g.host = api;
     if (!api.has_hooks()) {
@@ -2807,12 +2921,19 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         expr_ok = true;
     else
         plog(VISE_LOG_WARN, "vi-katana: expression job not hooked");
+    bool dismember_ok = false;
+    if (api.register_hook(kDismemberChanceRva, &on_dismember_chance, &g.dismember_original, &g.dismember_hook,
+                          kDismemberChanceStart) == VISE_OK)
+        dismember_ok = true;
+    else
+        plog(VISE_LOG_WARN, "vi-katana: dismemberment chance not hooked");
 
     api.register_tick(&on_tick, nullptr, &g.tick);
     api.subscribe_event("vi_katana:pose", &on_event, nullptr, &g.sub);
     api.subscribe_event("vi_katana:sfx", &on_sfx_event, nullptr, &g.sub_sfx);
-    plog(VISE_LOG_INFO, "vi-katana: ready (pose pass hooked, fast=%s cloth=%s expr=%s, clips=%ls)", fast_ok ? "1" : "0",
-         cloth_ok ? "1" : "0", expr_ok ? "1" : "0", g.poses_dir.c_str());
+    plog(VISE_LOG_INFO, "vi-katana: ready (pose pass hooked, fast=%s cloth=%s expr=%s dismember=%s, clips=%ls)",
+         fast_ok ? "1" : "0", cloth_ok ? "1" : "0", expr_ok ? "1" : "0", dismember_ok ? "1" : "0",
+         g.poses_dir.c_str());
     return VISE_OK;
 }
 
