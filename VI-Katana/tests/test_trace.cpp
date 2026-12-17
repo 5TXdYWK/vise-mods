@@ -260,14 +260,14 @@ static void test_parse_samples()
     CHECK(!vktrace::valid_clip_name("pack/clip name"));
 }
 
-static void test_stagger_ms()
+static void test_knockback()
 {
-    CHECK(vktrace::stagger_ms(2.0f, false, false) == 250);
-    CHECK(vktrace::stagger_ms(34.0f, false, false) == 500);
-    CHECK(vktrace::stagger_ms(34.0f, false, true) == 1000);
-    CHECK(vktrace::stagger_ms(20.0f, true, false) >= vktrace::stagger_ms(20.0f, false, false));
-    CHECK(vktrace::stagger_ms(200.0f, true, true) == 1000);
-    CHECK(vktrace::stagger_ms(std::nanf(""), false, false) == 250);
+    CHECK(std::fabs(vktrace::knockback_speed(2.0f, false) - 1.5f) < 1e-5f);
+    CHECK(std::fabs(vktrace::knockback_speed(34.0f, false) - 6.0f) < 1e-5f);
+    CHECK(vktrace::knockback_speed(20.0f, true) >= vktrace::knockback_speed(20.0f, false));
+    CHECK(vktrace::knockback_speed(200.0f, true) <= 6.0f);
+    CHECK(vktrace::knockback_up(34.0f, false) > 0.0f);
+    CHECK(std::fabs(vktrace::knockback_speed(std::nanf(""), false) - 1.5f) < 1e-5f);
 }
 
 static void test_dismember_chance()
@@ -293,7 +293,7 @@ int main()
     test_no_tunnel();
     test_arc_sweep();
     test_dismember_chance();
-    test_stagger_ms();
+    test_knockback();
     if (g_fail == 0)
         std::printf("test_trace: ALL PASS\n");
     else

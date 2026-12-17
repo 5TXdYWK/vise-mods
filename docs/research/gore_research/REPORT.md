@@ -130,12 +130,13 @@ In `scripts/vi_katana.luau` (`TRACE_HIT` handler, gore section):
   then `PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED(ped, 0.75/1.0)` on subsequent hits (30 s refresh).
 * `PED::EXPLODE_PED_HEAD(ped, CARRIER)` when a trace hit would be lethal (`hp_before <= damage`),
   behind `gore_head_explode` (default on).
-* Ped trace hits request a short scripted ragdoll stagger in the plugin through
-  `PED::_REQUEST_RAGDOLL_FOR_PED(ped, &RagdollParams)` (`typeHash = 0xE7A8CDF1` "script",
-  `min_ms`/`max_ms` from `trace_core.hpp::stagger_ms(speed, power)`: 250-500 ms min,
-  450-1000 ms max, longer for fast/power hits). `PED::_TRIGGER_PED_FLINCH_AT_COORD` was
-  tried first and removed: it is an AI reaction cue (blackboard/ambient reaction state) and
-  ambient NPCs did not visibly play it on a trace hit.
+* Ped trace hits apply a short knockback in the plugin through
+  `ENTITY::SET_ENTITY_VELOCITY(ped, dir * knockback_speed + up)` along the blade sweep
+  direction (`trace_core.hpp::knockback_speed/knockback_up`: 1.5-6 m/s horizontal, longer
+  for fast/power hits). `PED::_TRIGGER_PED_FLINCH_AT_COORD` was tried first and removed:
+  it is an AI reaction cue and ambient NPCs did not visibly play it. `PED::_REQUEST_RAGDOLL_FOR_PED`
+  with `RagdollParams{typeHash=0xE7A8CDF1 "script"}` was tried second and removed too: ambient
+  NPCs went into a T-pose for the task duration instead of ragdolling.
 * Limb dismemberment: the plugin registers a VISE function hook on the engine's
   weapon-dismemberment chance lookup at RVA `0x01ACEE60` (same target GoreVI redirects at its
   sole caller `0x26D8971`; the function reads an eligibility key from `[rdx]`, resolves the

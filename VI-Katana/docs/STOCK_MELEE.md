@@ -62,8 +62,8 @@ every 0.5 s instead of only once.
 - Draw/holster, weapon switching and first-person/wheel preview.
 - NPCs holding the Machete and reacting to the player as an armed ped.
 - Trace hits drive the engine damage/blood pipeline through
-  `APPLY_DAMAGE_TO_PED(..., carrier)`, plus the plugin's short scripted ragdoll
-  stagger (`_REQUEST_RAGDOLL_FOR_PED`, scaled by speed/power) and armed
+  `APPLY_DAMAGE_TO_PED(..., carrier)`, plus the plugin's short knockback shove
+  (`ENTITY::SET_ENTITY_VELOCITY`, scaled by speed/power) and armed
   dismemberment-chance hook (see README Features). The stock Machete's own
   hit reaction no longer runs because its melee action is suppressed.
 - Enemy attacks against the player (including possible disarm) are not changed.

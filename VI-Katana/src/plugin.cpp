@@ -79,7 +79,7 @@ constexpr uint64_t kNatGetOffsetFromEntityInWorld = 0x4F1ED7B7E7660CD7ull; // h,
 constexpr uint64_t kNatStartSyncLosProbe = 0x5CE1AA79C886F927ull;           // v3,v3,i32,h,i32->i32
 constexpr uint64_t kNatGetShapeTestResult = 0xAEF704E212175383ull;           // i32,ptr,ptr,ptr,ptr,b->u32
 constexpr uint64_t kNatGetEntityType = 0x5B994B1F68096953ull;               // h->u32 (1 ped, 2 vehicle, 3 object)
-constexpr uint64_t kNatRequestRagdollForPed = 0x54B629567F80CD9Aull;      // h,u64->b (u64 = RagdollParams*)
+constexpr uint64_t kNatSetEntityVelocity = 0x91692E90E3664484ull;         // h,v3-> (m/s knockback)
 constexpr int kTraceMaxEventsPerWindow = vktrace::kMaxEventsPerWindow;
 using TraceVec3 = vktrace::Vec3w;
 
@@ -268,7 +268,6 @@ struct Plugin {
     std::atomic<int> npc_cloth_hits{0};
     bool motion_warned = false; // native invoke failure logged once (root motion)
     bool trace_warned = false;  // native invoke failure logged once (blade trace)
-    bool stagger_warned = false; // ragdoll stagger rejection logged once (blade trace)
 };
 Plugin g;
 
@@ -1957,32 +1956,21 @@ void trace_emit(TraceSlot& ts, const Active* a, int sample, const char* kind, co
     g.host.emit_event("vi_katana:trace_hit", buf, VISE_EVENT_EMIT_NONE);
 }
 
-struct RagdollParams {
-    uint32_t type_hash;
-    int32_t min_ms;
-    int32_t max_ms;
-    int32_t mode;
-};
-
-void request_stagger(const vise::NativeHandle& ent, float speed, bool power)
+void push_stagger(const vise::NativeHandle& ent, const vktrace::V3f& from3, const vktrace::V3f& to3, float speed, bool power)
 {
     if (!g.host.has_natives())
         return;
-    // PED::_REQUEST_RAGDOLL_FOR_PED(ped, RagdollParams*) - type hash 0xE7A8CDF1 = "script".
-    // The stock flinch native (PED::_TRIGGER_PED_FLINCH_AT_COORD) is an AI reaction cue
-    // that ambient peds did not visibly play on a trace hit, so the stagger is a short
-    // scripted ragdoll instead.
-    RagdollParams params{0xE7A8CDF1u, vktrace::stagger_ms(speed, power, false),
-                         vktrace::stagger_ms(speed, power, true), 0};
+    // Apply a short knockback along the blade sweep direction. `_REQUEST_RAGDOLL_FOR_PED`
+    // (script ragdoll task) was tried first and left ambient NPCs in a T-pose for the task
+    // duration, and `_TRIGGER_PED_FLINCH_AT_COORD` is an AI reaction cue that did not play.
+    vktrace::V3f dir;
+    if (!vktrace::vnorm(vktrace::vsub(to3, from3), dir))
+        return;
+    const float v = vktrace::knockback_speed(speed, power);
     vise::NativeCall c;
     c.push_handle(ent);
-    c.push_u64(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&params)));
-    if (g.host.invoke_native(kNatRequestRagdollForPed, c) == VISE_OK) {
-        if (!c.return_bool(0) && !g.stagger_warned) {
-            g.stagger_warned = true;
-            plog(VISE_LOG_WARN, "vi-katana: ped stagger ragdoll request rejected");
-        }
-    }
+    c.push_vec3(vise::Vec3{dir.x * v, dir.y * v, vktrace::knockback_up(speed, power)});
+    g.host.invoke_native(kNatSetEntityVelocity, c);
 }
 
 void arm_dismember(const TraceSlot& ts, float speed)
@@ -2245,7 +2233,7 @@ void tick_trace(Slot& sl, int index)
         ts.events++;
         trace_emit(ts, a, sample, kind, ent, coords, normal, speed, u);
         if (kind[0] == 'p' && kind[1] == 'e' && kind[2] == 'd') {
-            request_stagger(ent, speed, ts.power);
+            push_stagger(ent, from3, to3, speed, ts.power);
             arm_dismember(ts, speed);
         }
         return ts.events < kTraceMaxEventsPerWindow;

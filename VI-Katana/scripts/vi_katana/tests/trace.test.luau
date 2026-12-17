@@ -79,7 +79,6 @@ T.test("smoke: prop attaches and an attack play arms a full-swing blade-trace wi
     T.truthy(type(m.swing) == "string" and #m.swing > 0, "play carries a swing token")
     T.equal(m.gore, "1", "gore pref arms trace dismemberment")
     T.equal(m.power, "0", "normal attack_right is not a power swing")
-    T.equal(#T.calls("PED::_TRIGGER_PED_FLINCH_AT_COORD", "h,v3,i32"), 0, "stagger comes from the plugin ragdoll request, not the AI flinch cue")
     T.wait(SWING_WAIT)
 end)
 

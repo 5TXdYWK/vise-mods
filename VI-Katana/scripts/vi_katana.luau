@@ -37,8 +37,31 @@ local ATTACK_CONTROL = 0x07CE1E61 -- GTA VI attack / melee control
 local SPAWN_KEY = "F4" -- spawns/enables the Katana (also a menu action)
 local MELEE_CONTROL = 0xB2F377E8 -- GTA VI alternate melee control
 local POWER_KEY = "F6" -- heavy/power key (hold while moving back to charge)
--- Gamepad heavy is disabled for now (Y leaked default game actions; PAD::DISABLE_CONTROL_ACTION loops crashed).
-local POWER_PAD = nil :: string?
+local POWER_PAD = "Y" -- gamepad heavy/power button (hold while moving back to charge)
+-- Stock actions the game binds to the gamepad Y / Triangle button on foot
+-- (interact / enter vehicle / context actions). While the katana is active on
+-- foot they are disabled every tick so a heavy press only swings the katana;
+-- nothing is disabled while it is inactive, so the stock bindings work again
+-- on weapon switch, vehicle entry, death or mode off.
+local POWER_PAD_ACTIONS = {
+    "INPUT_ENTER",
+    "INPUT_SWITCH_CAMERA",
+    "INPUT_CONTEXT_Y",
+    "INPUT_IGNITE",
+    "INPUT_WEAPON_SPECIAL",
+    "INPUT_MELEE_GRAPPLE",
+    "INPUT_DYNAMIC_SCENARIO",
+    "INPUT_INTERACT_LOCKON_ROB",
+    "INPUT_INTERACT_LOCKON_TRACK_ANIMAL",
+    "INPUT_SHOP_BUY",
+    "INPUT_SHOP_INSPECT",
+    "INPUT_ARREST",
+    "INPUT_SURRENDER",
+    "INPUT_REVIVE",
+    "INPUT_LOOT",
+    "INPUT_LOOT2",
+    "INPUT_MAP_POI",
+}
 
 -- Moveset playback. Clips are authored at ~2 s; a clip is fitted to a typical
 -- native swing (DEFAULT_SWING) until the script measures the player's own swing,
@@ -108,7 +131,7 @@ local KITS = {
             left = { "run_left_left", "run_left_right", "power_left" },
             right = { "run_right_left", "run_right_right", "power_right" },
         },
-        -- Dedicated heavy/power button (R / pad Y): direct directional heavy clip.
+        -- Dedicated heavy/power button (F6 / pad Y): direct directional heavy clip.
         heavy_clips = {
             neutral = "power",
             forward = "power_forward",
@@ -1228,9 +1251,9 @@ local function melee_active(ped: string): (boolean, string)
     return native or ctrl_attack or ctrl_melee, diag
 end
 
--- Dedicated heavy/power input (keyboard F6). `vise.input.is_down` accepts
--- friendly key names; do NOT use is_key_down here (it requires a numeric VK and
--- throws on strings in VISE 0.7.1, which destabilised the plugin tick).
+-- Dedicated heavy/power input (keyboard F6 or gamepad Y). `vise.input.is_down`
+-- accepts friendly key names; do NOT use is_key_down here (it requires a numeric
+-- VK and throws on strings in VISE 0.7.1, which destabilised the plugin tick).
 local function power_is_down(): boolean
     if vise.input then
         if vise.input.is_down then
@@ -1247,6 +1270,29 @@ local function power_is_down(): boolean
         end
     end
     return false
+end
+
+local power_pad_action_hashes: { number }? = nil
+local power_pad_warned = false
+
+-- Suppress the game actions bound to Y while the katana is active. Called every
+-- active tick: PAD::DISABLE_CONTROL_ACTION is per-frame, so stopping the calls
+-- (inactive branch) restores the stock Y bindings with no cleanup call.
+local function suppress_power_defaults()
+    if not power_pad_action_hashes then
+        local hashes = {}
+        for _, name in ipairs(POWER_PAD_ACTIONS) do
+            hashes[#hashes + 1] = vise.joaat(name)
+        end
+        power_pad_action_hashes = hashes
+    end
+    for _, action in ipairs(power_pad_action_hashes) do
+        local ok = call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, true)
+        if not ok and not power_pad_warned then
+            power_pad_warned = true
+            vise.log(TAG .. "gamepad Y suppression unavailable; Y keeps its stock actions")
+        end
+    end
 end
 
 -- Prop -----------------------------------------------------------------------
@@ -2070,10 +2116,10 @@ end
 -- emits one event per new contact. Everything below is value-only native calls (no out-pointers):
 --   * ped hit: melee HP damage (weapon pref trace_hit_damage, default 25) plus optional bonus
 --     (weapon pref trace_damage) through PED::APPLY_DAMAGE_TO_PED; the debug overlay logs
---     health before -> after. On the contact the plugin also requests a short scripted
---     ragdoll stagger (PED::_REQUEST_RAGDOLL_FOR_PED) scaled by speed/power and arms its
---     engine dismemberment-chance hook, so hits visibly react and gore hits can sever limbs
---     like stock melee weapons. The plugin emits at most one contact per ped per swing.
+--     health before -> after. On the contact the plugin also applies a short knockback
+--     velocity (ENTITY::SET_ENTITY_VELOCITY) scaled by speed/power and arms its engine
+--     dismemberment-chance hook, so hits visibly react and gore hits can sever limbs like
+--     stock melee weapons. The plugin emits at most one contact per ped per swing.
 --   * world/vehicle/object: optional PTFX (TRACE_FX names must be filled from in-game testing).
 -- Every ped contact is ours: while the weapon is active the stock carrier melee is suppressed (see
 -- set_stock_melee_disabled) and its outgoing damage is kept zeroed as a fallback.
@@ -3376,6 +3422,7 @@ local function tick(dt: number)
         return
     end
     update_audio_listener()
+    suppress_power_defaults()
     if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
         if set_stock_damage_zeroed(ped, true) then
             S.dmg_zeroed = true
@@ -3477,7 +3524,7 @@ if MenuBridge then
         page:add_action("shop", shop_menu_label(), string.format("Scripted gun-shop storefront: buy the active weapon on its native carrier slot from your wallet. Needs weapon mode on, on foot and alive; never charges when you already own it or lack the cash."), function()
             S.shop_request = true
         end)
-        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active weapon's moveset/animation kits; the selected kit is saved per weapon and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graphs in MCO kits).", function()
+        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active weapon's moveset/animation kits; the selected kit is saved per weapon and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 or gamepad Y (Y also triggers heavy on controller; its stock interaction/enter actions are suppressed while the katana is active).", function()
             cycle_kit()
         end)
         page:add_action("sound_set", sound_set_menu_label(), "Cycles the active weapon's swing/impact sound sets (WAVs under scripts/vi_katana/sounds). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal clang). Saved per weapon.", function()

@@ -326,9 +326,8 @@ inline ArcSweep arc_between(const RigidFrame& fp, const RigidFrame& fc)
     return a;
 }
 
-// Short scripted ragdoll stagger for a ped blade-trace hit (milliseconds); fast/power
-// hits stagger longer. Returns min duration when max_ms is false, else max duration.
-inline int stagger_ms(float speed, bool power, bool max_ms)
+// Knockback shove (m/s) for a ped blade-trace hit: fast/power hits push harder.
+inline float knockback_speed(float speed, bool power)
 {
     float t = (speed - 4.0f) / 30.0f;
     if (!(t > 0.0f) || !std::isfinite(t))
@@ -337,7 +336,12 @@ inline int stagger_ms(float speed, bool power, bool max_ms)
         t = 1.0f;
     if (power)
         t = std::fmin(1.0f, t + 0.25f);
-    return max_ms ? 450 + static_cast<int>(550.0f * t) : 250 + static_cast<int>(250.0f * t);
+    return 1.5f + 4.5f * t;
+}
+
+inline float knockback_up(float speed, bool power)
+{
+    return 0.35f * knockback_speed(speed, power);
 }
 
 // Engine dismemberment chance for one blade-trace ped hit: slow taps never dismember,

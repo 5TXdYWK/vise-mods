@@ -172,18 +172,46 @@ T.test("keyboard F6 triggers heavy and bank heavy respects the attack lock", fun
     T.wait(100)
 end)
 
-T.test("heavy does not touch PAD::DISABLE_CONTROL_ACTION and gamepad Y is unbound", function()
+T.test("gamepad Y triggers heavy and suppresses its stock game actions while active", function()
     reload_kit("katana_2h")
     still()
-    T.wait(100)
-    T.equal(#T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b"), 0,
-        "heavy must not call the crashing control-suppression native")
     local before = play_count()
     T.pad_hold("Y")
-    T.wait(150)
+    T.wait(100)
+    T.equal(play_count(), before + 1, "gamepad Y must trigger a heavy attack")
+    T.equal(last_play().clip, "katana_attack_power")
     T.pad_release("Y")
-    T.wait(50)
-    T.equal(play_count(), before, "gamepad Y must not trigger heavy without an exclusive binding")
+    T.wait(60)
+    local seen = {}
+    local calls = T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b")
+    for _, c in ipairs(calls) do
+        if c[1] == 0 and c[3] == true then
+            seen[c[2]] = true
+        end
+    end
+    for _, h in ipairs({ 0xCEFD9220, 0x9EFB5650, 0xD51B784F, 0xC75C27B0 }) do
+        T.truthy(seen[h] == true, string.format("Y game action 0x%08X was not suppressed", h))
+    end
+
+    reload_kit("king_of_swords")
+    motion(0.0, 4.5, 0.0, 1.0, false)
+    local plays = play_count()
+    T.pad_hold("Y")
+    T.wait(100)
+    T.equal(play_count(), plays + 1, "gamepad Y heavy did not play")
+    T.equal(last_play().clip, "katana_kos_power2")
+    T.pad_release("Y")
+    T.wait(100)
+end)
+
+T.test("gamepad Y suppression stops when the katana is inactive", function()
+    reload_kit("katana_2h")
+    T.fake("WEAPON::GET_SELECTED_PED_WEAPON", "u32", 0)
+    T.wait(100)
+    T.reset() -- forget every fake and recorded call
+    T.wait(150)
+    T.equal(#T.calls("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b"), 0,
+        "Y actions must not stay suppressed after switching away")
 end)
 
 T.test("heavy press does not advance the normal bank step", function()
