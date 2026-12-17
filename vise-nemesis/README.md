@@ -28,3 +28,5 @@ Start the game through Kelvaroq. No settings need changing.
 ## Menu
 
 Open the VISE menu with `F4`, then go to **Extensions & Custom Menus > Nemesis System**. The page has switches for ambushes and notices, and test buttons for spawning a Nemesis, ranking one up, healing or killing one, and clearing your list.
+
+Turn on **Capture roll messages** to get a HUD message when a downed enemy's Nemesis roll succeeds, fails, is on cooldown, or is skipped. Notices must also be on.
