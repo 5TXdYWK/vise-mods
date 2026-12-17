@@ -16,6 +16,9 @@ VI-Katana/build/*
 VI-Katana/tests/*.exe
 VI-Katana/*.obj
 
+# Scratch / research work (never committed)
+_work/
+
 # OS / editor
 .DS_Store
 Thumbs.db

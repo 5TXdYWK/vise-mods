@@ -1,0 +1,78 @@
+# AGENTS.md — VISE mods for GTA VI (VODKA)
+
+This repo is a collection of [VISE](https://github.com/5TXdYWK/VISE) mods for **GTA VI 1.0.2.1** on the **VODKA** runner. One top-level folder per mod, each with its own `README.md`, source, tools and `dist/` zip. `VI-Katana/` is the main reference project (Luau controller + C++ ASI plugin + animation/texture pipelines); its `README.md` and `docs/TEXTURES.md` are authoritative for that mod.
+
+## Environment (this machine)
+
+| What | Where |
+| --- | --- |
+| Workspace / repo | `C:\Vidya\vise_mods` — clone of `5TXdYWK/vise-mods` |
+| Live runner | `C:\Vidya\vodka` — VODKA bundle with **VISE 0.7.1** (`vise-bundle.json`), ABI 1.1 |
+| Stock game data (read-only) | `C:\Vidya\GTA6.Xbox.v1.0.2.1-CYBERLEEK`; junction `C:\Vidya\game` points at it (texswap looks in `<runner-parent>\game`) |
+| VISE source | `C:\Vidya\VISE` — working tree is on an old feature branch (no `scripts\stream-prop`, not built). Local `origin/main` ref (0.6.0) has `scripts\stream-prop` but is still behind the installed 0.7.1 bundle; `git fetch` and verify against the live runtime before trusting it |
+| Scratch / research | `_work\<topic>\` (gitignored) — extractions, prototypes, one-off scripts |
+
+Live runner layout (`C:\Vidya\vodka`):
+
+- `scripts\<mod>.luau` controllers; `scripts\<mod>\` assets (poses, sounds, tests); saved settings in `scripts\.data\<mod>.json`
+- `plugins\<mod>.asi`; `plugins\texswap\*.dgtex` + `texswap.log`
+- `mods\stream\` streamed models / overrides (runtime clones under `mods\stream\addon\`)
+- logs: `vise.log` (runner), `plugins\texswap\texswap.log`
+
+Toolchain: git, Python 3.13 (`PIL`, `numpy`), Node, Rust, VS 2022 Community MSVC x64 (`C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat`). Not built/available right now: `cmake`, `luau`, `lune`, `vise-mod-test.exe`. `VI-Katana\tools\test_katana_pbr.py` imports VISE's `scripts\stream-prop` helpers and fails against the current `C:\Vidya\VISE` working tree.
+
+## Deploying to VODKA
+
+1. After changing anything, copy it into `C:\Vidya\vodka\` at the matching path (scripts → `scripts\`, plugins → `plugins\`, poses/sounds → `scripts\<mod>\...`, stream files → `mods\stream\...`). A "missing menu entry" or "old behavior" is almost always a stale deployed copy — compare `Get-FileHash` source vs deployed before debugging.
+2. Never overwrite a plugin while the game is running. Check `Get-Process vodka` (and the game exe) first; restart the game fully after plugin or menu-registration changes.
+3. Keep the package in sync: rebuild `dist\<Mod>-<version>.zip`, run the project's tests, update the project's `README.md`/docs, add the project to the root `README.md` table.
+4. Push to `origin main` as a normal fast-forward commit only when asked. Never force-push.
+5. You cannot see the game or hear audio. Say what you could not test and what the risk is, and ask the user to check `vise.log` / `texswap.log` / in-game behavior.
+
+## Hard-won pitfalls (VISE 0.7.x)
+
+- `vise.input.is_key_down` expects a **numeric virtual-key code**, not a string like `"F6"`. A wrong type throws every tick and was seen to destabilize VISE core (`EXCEPTION_ACCESS_VIOLATION` in `vise_core.dll` via `vise-luau.asi`). `pcall` hides the symptom, not the cause — check argument types against the installed VISE.
+- Do **not** call `PAD::DISABLE_CONTROL_ACTION` in the plugin tick path — it caused the same kind of VISE core access violation. Pick keys with no default bind (VI-Katana uses F4 spawn, F6 heavy; gamepad Y conflicted and was dropped).
+- Check `vise.log` for `[ERROR] plugin tick faulted` and the stack origin when debugging crashes/freezes.
+- VISE menus are registered as a page and show under **Extensions & Custom Menus** in the F4 menu.
+- VI-Katana architecture: the Luau controller owns state/menu/settings/kit selection; the C++ ASI owns pose playback, root motion, blade-trace sweeps and the XAudio2 sound mixer; they talk via `vi_katana:*` events. Per-kit `rate_scale` applies to pose playback, auto-finish and cancel timing together — keep debug slow-mo at 1.0.
+- Blade trace (VI-Katana): sweep during full-span windows (`0.0:1.0`); impacts only come from blade-trace contacts (`ped` → flesh, vehicle/object/world → metal). Do not reintroduce the stock hit-timer fallback (`GET_TIME_SINCE_PLAYER_HIT_PED/VEHICLE`) — it gave false flesh hits. Ped damage via `APPLY_DAMAGE_TO_PED(target, dmg, 1, playerPed, false, CARRIER)`; dedupe one hit per target per swing.
+- Sound: the plugin's lazy-init XAudio2 one-shot mixer (`vi_katana:sfx`) allows overlapping voices; `vise.audio.play` is single-voice and cut previous sounds off.
+- Root motion: record start z + baseline `GET_ENTITY_HEIGHT_ABOVE_GROUND`; never go below start z; correct for lost clearance after each horizontal step or the ped ratchets into the ground.
+- Animations: `.vian` v4 carries root-motion curves from source `animmotion`; duration is `(frames - 1) / 30`; validate converted clips with `tests\test_v3.exe`.
+- Textures — the verified route (do not regress; full recipe in `VI-Katana\docs\TEXTURES.md`):
+  - Never patch stock `platform.ttpf` or replace a stock prop model.
+  - Spawn a **runtime clone** (`mods\stream\addon\<name>.zdr` + `.ztyp` archetype override, model name registered in the controller).
+  - Use bundled `texswap.asi` (from `extralifemike/gta6-texture-swap`, GPL-3.0, in `third_party\texswap\`) and emit `.dgtex` ADD files into `plugins\texswap\` targeting the same pool/shard as the donor prop's own textures.
+  - Each ADD record must use the donor slot's **original stock texture** as its template (format, size, mips, mode). Our own 1024×1024 BC7 templates were the long-standing blocker.
+  - Keys must sort after the last stock key and satisfy `key & n == shard_index` for sharded pools (e.g. `ttdb_props_1_3` → `key & 3 == 1`).
+  - Confirm `texswap.log` shows `adding ...`, `pool ready: ... added`, `read <key>` with nonzero reads.
+  - Dead ends: patching `platform.ttpf`, Vice-City-Studio, ViceSouls (own overlay renderer, not the native texture store).
+
+## Starting a new project
+
+- One top-level folder per mod, following the existing projects' shape:
+  - `README.md` — what it is, install/extract paths, controls/menu, how it works, build + test commands, known limits and what was live-checked
+  - `scripts\<mod>.luau` (+ `scripts\<mod>\` assets/tests) — Luau controller
+  - `src\` + `build\build.cmd` — C++ ASI plugin, if any (see `VI-Katana\build\build.cmd`; compiles against `third_party\vise\sdk\include`, outputs `plugins\<mod>.asi`)
+  - `tools\` — Python pipelines; `tests\` — native C++ tests; `scripts\<mod>\tests\*.test.luau` — offline Luau tests
+  - `plugins\`, `mods\stream\`, `scripts\` — built/deployable artifacts at the same relative paths as VODKA
+  - `dist\<Mod>-<version>.zip` — release package (extract into the runner root)
+  - `docs\` — research notes; scratch goes in `_work\<topic>\` (never commit game files, archives, extracted assets, logs)
+- Pure-Luau mods can start from `C:\Vidya\VISE\scripts\create-vise-mod.ps1 -Name <Name> -Language luau -OutDir <dir> -ViseRoot C:\Vidya\VISE` and the `vise.d.luau` stubs in `C:\Vidya\VISE\sdk\luau\`; see `vise-weather-fix`, `vise-dialog`, `vise-speedometer` for conventions.
+- Target VISE 0.7.x (built/tested against 0.7.1) on GTA VI 1.0.2.1 unless the project says otherwise.
+- When a session discovers a new pitfall or verified recipe, write it into this file or the project's README/docs in the same change.
+
+## Validation before saying "done"
+
+- Run the project's offline tests:
+  - VI-Katana: `build\build.cmd` (builds `plugins\vi-katana.asi` + `tests\test_v3.exe`), then `tests\test_v3.exe`; compile and run `tests\test_trace.cpp` and `tests\test_sfx.cpp` when touched; `python -I tools\test_katana_sfx.py` (passes on this checkout); `python -I tools\test_katana_pbr.py` (needs VISE `scripts\stream-prop`); `python -I tools\run_katana_tests.py --runner <vise-mod-test.exe> --lib <VISE\scripts\lib> --natives <VISE\profiles\natives.1.0.2.1.json>` once a `vise-mod-test.exe` exists (built from VISE with `VISE_BUILD_LUAU_TESTS=ON`).
+- Compare hashes of every deployed file in `C:\Vidya\vodka\` against source; tell the user to restart the game if a plugin, script or menu registration changed.
+- Report: exact files changed, what was skipped (especially live in-game checks), and remaining risk in plain language.
+
+## Working style
+
+- Be direct and concise; explain root causes with log evidence (`vise.log`, `texswap.log`, Windows Event Log).
+- When a previous fix "didn't work", first check whether the deployed copy is stale and whether the logs show the new code running.
+- Use subagents for isolated research/prototypes in `_work\<topic>\`, but finish production wiring, tests, deployment and docs yourself.
+- Ask before destructive or irreversible actions (overwriting stock game files, force-pushing, deleting backups).
