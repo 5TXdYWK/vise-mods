@@ -287,14 +287,15 @@ for _, k in ipairs(KITS) do
 end
 local DEFAULT_KIT = KITS[1].id
 
--- Blade trace windows: clip-progress fractions "open:close;open:close" during which the katana
--- blade may strike. Derived offline (tools/derive_windows.py) from the real source clips:
---   * 2H kit: hand-speed strike peak from the source kinematics (clips carry no annotations).
---   * King of Swords: Collision_Add/Remove WEAPON node windows + HitFrame + hand-speed runs.
---   * Centurion: HitFrame/preHitFrame/weaponswing windows + hand-speed runs; charge intro/loop
---     have no window, charge outro carries the charged strike's HitFrame.
--- The fractions are rate-invariant: adaptive fit, kit rate_scale and debug slow-mo stretch the
--- clip and its windows together because the plugin compares them with the pose clock.
+-- Blade trace clips/spans: clip-progress fractions "open:close;open:close". The values below are
+-- the authored strike/hit windows derived offline (tools/derive_windows.py) from the source
+-- clips (2H hand-speed peaks; KOS Collision_Add/Remove + HitFrame; Centurion HitFrame/
+-- preHitFrame/weaponswing), kept as reference. The controller arms every listed clip for the
+-- WHOLE swing instead (TRACE_FULL_SPAN): tracing only the hit moment left the blade unswept
+-- for most of each animation. Charge intro/loop are not listed, so they never trace; the
+-- charge outro carries its charged strike.
+-- Fractions are rate-invariant: adaptive fit, kit rate_scale and debug slow-mo stretch the
+-- clip and its trace span together because the plugin compares them with the pose clock.
 local TRACE_WINDOWS = {
     katana_attack_right = "0.3500:0.4500",
     katana_attack_left = "0.3667:0.4333",
@@ -349,6 +350,9 @@ local TRACE_WINDOWS = {
     cent_outro_charge2 = "0.1829:0.3780",
     cent_outro_charge3 = "0.1829:0.3780",
 }
+-- What the plugin actually receives: the whole clip, so the blade sweep, blade debug draw and
+-- impact cues run across the entire swing rather than only around the hit frame.
+local TRACE_FULL_SPAN = "0.0:1.0"
 
 -- Optional particle FX names for blade impacts (GTA VI PTFX asset + effect names are not
 -- confirmed in the VISE docs; leave empty to disable, fill from in-game testing).
@@ -802,7 +806,7 @@ local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
     trace.seq += 1
     local window = TRACE_WINDOWS[clip]
     if window and settings.blade_trace and prop and prop.obj then
-        msg.trace = window
+        msg.trace = TRACE_FULL_SPAN
         msg.prop = hex_handle(prop.obj)
         msg.swing = tostring(trace.seq)
         trace.hits = 0

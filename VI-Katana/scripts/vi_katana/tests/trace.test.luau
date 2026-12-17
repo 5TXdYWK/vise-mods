@@ -68,13 +68,13 @@ end
 local TARGET_HEX = string.rep("ab", 16)
 local SWING_WAIT = 1800 -- clip end (0.75 s) + combo gap (0.85 s)
 
-T.test("smoke: prop attaches and an attack play arms a blade-trace window", function()
+T.test("smoke: prop attaches and an attack play arms a full-swing blade-trace window", function()
     equip_defaults(CARRIER)
     vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.1.0", trace = "1" })
     T.wait(450)
     local m = swing()
     T.equal(m.clip, "katana_attack_right")
-    T.equal(m.trace, "0.3500:0.4500", "2H attack_right trace window")
+    T.equal(m.trace, "0.0:1.0", "2H attack_right traces the whole swing")
     T.truthy(is_hex32(m.prop), "play carries the 32-hex prop handle")
     T.truthy(type(m.swing) == "string" and #m.swing > 0, "play carries a swing token")
     T.wait(SWING_WAIT)
@@ -91,20 +91,20 @@ T.test("trace hit for the current swing with bonus damage off does not call APPL
     T.wait(SWING_WAIT)
 end)
 
-T.test("KOS and Centurion kits arm their own trace windows; charge loop never traces, charge outro does", function()
+T.test("KOS and Centurion kits arm whole-swing trace; charge intro/loop never trace, charge outro does", function()
     equip_defaults(CARRIER)
     vise.events.emit("vi_katana:kit", { cmd = "select", id = "king_of_swords" })
     T.wait(60)
     local m = swing()
     T.equal(m.clip, "katana_kos_attack1")
-    T.equal(m.trace, "0.0923:0.2308", "KOS attack1 window")
+    T.equal(m.trace, "0.0:1.0", "KOS attack1 traces the whole swing")
     T.wait(SWING_WAIT + 200)
 
     vise.events.emit("vi_katana:kit", { cmd = "select", id = "centurion_mco" })
     T.wait(60)
     local c = swing()
     T.equal(c.clip, "cent_attack1")
-    T.equal(c.trace, "0.1167:0.3000", "Centurion attack1 window")
+    T.equal(c.trace, "0.0:1.0", "Centurion attack1 traces the whole swing")
     T.wait(SWING_WAIT + 300)
 
     -- move backwards so the Centurion power start resolves to the charge intro override
@@ -124,7 +124,7 @@ T.test("KOS and Centurion kits arm their own trace windows; charge loop never tr
     T.wait(150) -- release selects the charge-stage outro (the actual charged strike)
     local o = last_play()
     T.equal(o.clip, "cent_powerattackoutro1")
-    T.equal(o.trace, "0.1829:0.3780", "charge outro carries the charged strike window")
+    T.equal(o.trace, "0.0:1.0", "charge outro traces its whole charged swing")
     T.wait(SWING_WAIT + 400)
 
     -- back to the bank 2H kit for the remaining tests
