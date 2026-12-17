@@ -1,0 +1,97 @@
+{
+  "stock": {
+    "path": "C:\\Vidya\\GTA6.Xbox.v1.0.2.1-CYBERLEEK\\data\\ttdb\\ui\\platform.ttpf.vikatana-orig",
+    "count": 1,
+    "pool": 16,
+    "key": "A55E8BE9366FB118",
+    "vsize": 528384,
+    "size": 222976,
+    "cc": 3
+  },
+  "fixed_pool": {
+    "path": "C:\\Users\\Desktop\\.config\\openchamber\\chats\\2026-12-17\\session-c96ff98a-facc-48ea-b64c-2bcb925eca1a\\_work\\texture_swap_research\\proto\\out\\platform.ttpf",
+    "size": 1904896,
+    "cc": 6,
+    "count": 4,
+    "pool_field": 784,
+    "stated_dir_bytes": 928,
+    "directory_room": 4096,
+    "vsize": 4112384,
+    "etpf": 256,
+    "file_end": 1904896
+  },
+  "added": [
+    {
+      "logical": "specular",
+      "param": "C6F46E79",
+      "old_name": "vi_katana_specular",
+      "old_key": "A5FDBA96622F42B5",
+      "name": "vi_katana_specular",
+      "key": "A5FDBA96622F42B5",
+      "name_hash": "26884A5D",
+      "base": 528384,
+      "width": 1024,
+      "height": 1024,
+      "mips": 9,
+      "format": 77,
+      "mode": 0,
+      "raw_bytes": 1441792,
+      "stored_bytes": 295612,
+      "raw_sha256": "a89db283e2b254570306136e1da1eade4f52477987aeb0dcc1befaa8eac1ffb2"
+    },
+    {
+      "logical": "basecolor",
+      "param": "C8E8C282",
+      "old_name": "vi_katana_basecolor",
+      "old_key": "7AA3E8FBF59F9041",
+      "name": "vi_katana_basecolor_3",
+      "key": "BADB6B941CA61BB3",
+      "name_hash": "E34A2C07",
+      "base": 1970176,
+      "width": 1024,
+      "height": 1024,
+      "mips": 9,
+      "format": 72,
+      "mode": 4,
+      "raw_bytes": 700416,
+      "stored_bytes": 450313,
+      "raw_sha256": "3bf2a78b4e3b3b35f3fc721e80c54a650ab19022750ade0d42b6907c297e7458"
+    },
+    {
+      "logical": "normal",
+      "param": "1E77BF4C",
+      "old_name": "vi_katana_normal",
+      "old_key": "34B18A4744EE8D65",
+      "name": "vi_katana_normal_5",
+      "key": "C9FE68C2D2A39597",
+      "name_hash": "16B0B96C",
+      "base": 2670592,
+      "width": 1024,
+      "height": 1024,
+      "mips": 9,
+      "format": 83,
+      "mode": 0,
+      "raw_bytes": 1441792,
+      "stored_bytes": 935477,
+      "raw_sha256": "e6cb45629ce1f8f1f6cfc718441bc24a221f93c8cb46e9103fb5b076bf409bea"
+    }
+  ],
+  "zdr": {
+    "in": "C:\\Users\\Desktop\\.config\\openchamber\\chats\\2026-12-17\\session-c96ff98a-facc-48ea-b64c-2bcb925eca1a\\VI-Katana\\mods\\stream\\prop_am_camera_action_01a.zdr",
+    "out": "C:\\Users\\Desktop\\.config\\openchamber\\chats\\2026-12-17\\session-c96ff98a-facc-48ea-b64c-2bcb925eca1a\\_work\\texture_swap_research\\proto\\out\\prop_am_camera_action_01a.zdr",
+    "slots": {
+      "C8E8C282": [
+        "7AA3E8FBF59F9041",
+        "DC3B1DB2"
+      ],
+      "C6F46E79": [
+        "A5FDBA96622F42B5",
+        "26884A5D"
+      ],
+      "1E77BF4C": [
+        "34B18A4744EE8D65",
+        "6B102681"
+      ]
+    }
+  }
+}

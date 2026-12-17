@@ -1,0 +1,3 @@
+raw: cent_powerattackloop1.vian 3 30.0 763 66 0 0 1 md5 d5bcbb6f4a773588695ba67fe7113f27
+raw matches existing scratch raw763: True
+trimmed: cent_powerattackloop1.vian frames 100 loop 1 md5 3d65b5b4ea325c233fc045f28b414087 bytes 108980 identical_to_production_out: True

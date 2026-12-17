@@ -1,0 +1,33 @@
+
+===== AFTER_FINAL: 14 clips =====
+joint local-rotation axes (mean |x y z|, median/max angle deg):
+  L_UpperArm  ->L_Forearm  clip |0.00 0.00 1.00| med   93.5 max  135.6   native |0.08 0.07 0.99| med   84.2 max  140.1
+  R_UpperArm  ->R_Forearm  clip |0.00 0.00 1.00| med   76.0 max  119.5   native |0.08 0.07 0.99| med   89.6 max  138.4
+  L_Thigh     ->L_Calf     clip |0.01 0.02 1.00| med   68.8 max  125.1   native |0.01 0.03 1.00| med   43.0 max  146.5
+  R_Thigh     ->R_Calf     clip |0.01 0.02 1.00| med   68.7 max  114.6   native |0.01 0.03 1.00| med   41.7 max  129.1
+  L_Calf      ->L_Foot     clip |0.15 0.17 0.96| med   77.0 max  124.9   native |0.11 0.10 0.98| med   71.2 max  107.9
+  R_Calf      ->R_Foot     clip |0.27 0.19 0.92| med   93.9 max  129.7   native |0.11 0.11 0.98| med   74.2 max  106.5
+  L_Foot      ->L_Toe0     clip |0.00 0.01 1.00| med   34.3 max   65.1   native |0.02 0.01 1.00| med   23.5 max   68.5
+  R_Foot      ->R_Toe0     clip |0.00 0.00 1.00| med   35.5 max   73.8   native |0.03 0.02 1.00| med   23.5 max   83.4
+  L_Forearm   ->L_Hand     clip |0.53 0.44 0.57| med   96.1 max  150.0   native |0.67 0.45 0.34| med   33.4 max  148.5
+  R_Forearm   ->R_Hand     clip |0.50 0.31 0.64| med   99.9 max  140.7   native |0.75 0.37 0.31| med   38.2 max  152.2
+  L_Hand      ->L_Finger10 clip |0.97 0.09 0.18| med  110.1 max  116.5   native |0.99 0.03 0.08| med   83.2 max   97.0
+  R_Hand      ->R_Finger10 clip |0.85 0.28 0.43| med  112.6 max  117.0   native |0.99 0.03 0.08| med   83.2 max   97.0
+  L_Hand      ->L_Finger20 clip |0.93 0.21 0.26| med  111.1 max  118.1   native |1.00 0.03 0.05| med   85.0 max  104.0
+  R_Hand      ->R_Finger20 clip |0.81 0.37 0.45| med  101.2 max  108.9   native |1.00 0.03 0.05| med   85.0 max  104.0
+  L_Hand      ->L_Finger30 clip |0.92 0.26 0.24| med  103.0 max  113.4   native |0.99 0.04 0.03| med   95.8 max  113.6
+  R_Hand      ->R_Finger30 clip |0.87 0.36 0.34| med   90.0 max  106.6   native |0.99 0.04 0.03| med   95.8 max  113.6
+  L_Hand      ->L_Finger40 clip |0.92 0.24 0.26| med  107.9 max  114.0   native |0.99 0.05 0.05| med  112.6 max  136.2
+  R_Hand      ->R_Finger40 clip |0.96 0.12 0.20| med   81.0 max  110.7   native |0.99 0.05 0.05| med  112.8 max  136.2
+  L_Finger10  ->L_Finger11 clip |0.07 0.19 0.97| med   39.3 max   49.1   native |0.06 0.12 0.97| med   40.9 max   93.2
+  R_Finger10  ->R_Finger11 clip |0.06 0.17 0.98| med   21.3 max   55.3   native |0.06 0.12 0.96| med   41.7 max   93.2
+  L_Finger20  ->L_Finger21 clip |0.07 0.12 0.99| med   51.5 max   59.7   native |0.07 0.08 0.98| med   42.2 max   83.9
+  R_Finger20  ->R_Finger21 clip |0.04 0.11 0.99| med   62.6 max   64.1   native |0.05 0.10 0.98| med   51.6 max   83.0
+Spine_Root X vs Spine0 X: median 10.1 deg, max 44.0 deg; vs body up: median 90.0
+  native RDR2: Spine_Root X vs Spine0 X: median 11.1 deg; vs body up median 0.0
+L wrist local angle: median 96.1 deg, p90 133.1, max 150.0
+R wrist local angle: median 99.9 deg, p90 125.4, max 140.7
+L elbow off-Z-axis rotation component: median 0.0 deg, p90 0.0, max 1.5
+R elbow off-Z-axis rotation component: median 0.0 deg, p90 0.0, max 2.4
+L Hand->Finger10: angle median 110.1 deg, axis off-X median 14.5 deg
+R Hand->Finger10: angle median 112.6 deg, axis off-X median 31.1 deg

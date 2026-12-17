@@ -11,13 +11,22 @@ A collection of mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXdYWK/V
 | [vise-speedometer](vise-speedometer/) | Usable | Need for Speed: Underground 2 style speedometer cluster. |
 | [vise-nemesis](vise-nemesis/) | Usable | Enemies you spare can come back with a name, a grudge and helpers. They level up, use better guns and remember you between saves. |
 | [living-world](living-world/) | **Abandoned** | Unfinished living-world and nemesis layer. Abandoned and not usable. |
+| [VI-Katana](VI-Katana/) | Usable; live PBR / root-motion / chain tuning ongoing | Standalone katana sword mode: pose-override plugin, Luau controller, 54 converted clips in three moveset kits, streamed katana prop and patched PBR texture pool. |
 
 ## Install
 
 Install each mod separately by following the README in its folder. Most need VISE `0.3.x`, `enable_overlay = true` in `vise.ini`, and their files copied into the runner's `bin\scripts\` folder.
 
+VI Katana is separate: it needs VISE `0.7.x` (built/tested against 0.7.1) on GTA VI 1.0.2.1 and has its own build, install and texture-pool steps in [VI-Katana/README.md](VI-Katana/README.md). Its prebuilt package is `VI-Katana/dist/VI-Katana-v1.0.zip`.
+
+## Research & documentation
+
+Technical reports and analysis artifacts from the VI Katana work are curated under [docs/research/](docs/research/README.md): weapon feasibility and weapon/animation research, shop catalog research, texture-swap diagnosis, root-motion integration, the Centurion / King of Swords / 2H-katana clip evaluations, movement-condition analysis and retarget metrics. They are documentation only; no game files, extracted mod archives or third-party repositories are included.
+
 ## Licenses
 
 Each project keeps its own license and third-party notices. The weather fix is GPL-3.0-or-later; bundled fonts and other third-party assets are covered by the notices in their project folders.
+
+VI Katana code is MIT (see [VI-Katana/LICENSE](VI-Katana/LICENSE)); its VISE SDK headers are MIT, and its pose-override technique is adapted from MIT-licensed VI Emotes. The katana mesh, textures and converted animation clips come from user-supplied Skyrim mods (*Weapons of the Third-Era*, *2H Katana Attack Animations*, *King of Swords MCO 1.1*, *For Honor in Skyrim I Centurion*) - check their original Nexus Mods permissions before redistributing those assets. No GTA VI game files are included.
 
 stinky smegma

@@ -1,0 +1,12 @@
+VI-Katana\scripts\vi_katana\poses\katana_attack_right.vian: mapped=53 write=53 hinge=(1,1) fa_tw=(1.9,-1.9) workdir=v3
+  world rotation change vs raw clip (mean/max deg):
+    Clavicle   mean  7.23 max 44.22
+    UpperArm   mean  0.02 max  1.57
+    Forearm    mean  1.89 max  2.22
+    Hand       mean  0.00 max  0.04
+    Thigh      mean  0.00 max  0.04
+    Calf       mean  0.00 max  0.04
+    Foot       mean  0.00 max  0.04
+    Toe0       mean  0.00 max  0.04
+    Spine      mean  0.00 max  0.04
+    Head       mean  0.00 max  0.04

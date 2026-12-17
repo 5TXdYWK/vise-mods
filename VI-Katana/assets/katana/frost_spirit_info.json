@@ -1,0 +1,36 @@
+{
+  "name": "frost_spirit",
+  "source_nif": "katana_dae.nif",
+  "source_shape": "Material.000001_sheath_dae.dds",
+  "vertices": 4115,
+  "triangles": 2169,
+  "triangles_by_material": {
+    "frost_spirit_grip": 628,
+    "frost_spirit_guard": 1363,
+    "frost_spirit_blade": 178
+  },
+  "units_to_metres": 0.01307828783686374,
+  "grip_origin_source_y": -6.287038743495941,
+  "bounds_min_m": [
+    -0.0457,
+    -0.1575,
+    -0.0381
+  ],
+  "bounds_max_m": [
+    0.0704,
+    0.8925,
+    0.0361
+  ],
+  "size_m": [
+    0.1162,
+    1.05,
+    0.0743
+  ],
+  "textures": {
+    "diffuse": "textures/frost_spirit_d.png",
+    "normal": "textures/frost_spirit_n.png",
+    "referenced_diffuse": "textures\\74_w\\nodachis\\daenodachi.dds",
+    "referenced_normal": "textures\\74_w\\nodachis\\daenodachi_n.dds"
+  },
+  "palette_hint": "blade=1,1; guard=2,3; grip=0,3 (material names: <name>_blade etc.)"
+}

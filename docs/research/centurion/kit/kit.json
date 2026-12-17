@@ -1,0 +1,2211 @@
+{
+ "schema": 1,
+ "id": "centurion_mco",
+ "label": "For Honor - Centurion (MCO)",
+ "description": "Smooth's MCO Centurion moveset: 11-node normal chain, 10-node power chain, Keytrace directional overrides, sprint opener and 3-stage charged power attack.",
+ "source_archive": "For Honor in Skyrim I Centurion-74750-1-2-1675932600.zip",
+ "mode": "graph",
+ "source_model": {
+  "engine": "Skyrim SE MCO 1.5.x (ADXP) + Payload Interpreter + AMR + dTry Key Utils + Smooth Moveset",
+  "layout": "OAR/DAR legacy _CustomConditions/<priority>/ folders with _conditions.txt + HKX",
+  "skeleton": "99-bone Skyrim SE NPC skeleton, positional 99-track hkaSplineCompressedAnimation, untracked transform binding (no track names)",
+  "conditions_are": "actor/equipment gating + Keytrace held-direction magic effects + TDM Drawn:Directional lock-on gate + Smooth Animation charge-stage effects",
+  "conditions_are_not": "world speed or velocity; there is no movement-speed threshold in the pack"
+ },
+ "contexts": {
+  "neutral": {
+   "source": "no Keytrace direction effect"
+  },
+  "forward": {
+   "source": "Keytrace 0x801 (forward/up held)",
+   "tdm_gate": false,
+   "gta_hint": "moving forward; forward normal attacks stay base, only the power opener changes"
+  },
+  "left": {
+   "source": "Keytrace 0x802 (left held)",
+   "tdm_gate": true,
+   "gta_hint": "moving left"
+  },
+  "back": {
+   "source": "Keytrace 0x803 (back/down held)",
+   "tdm_gate": true,
+   "gta_hint": "moving backward; also enters charge attack on power input"
+  },
+  "right": {
+   "source": "Keytrace 0x804 (right held)",
+   "tdm_gate": true,
+   "gta_hint": "moving right"
+  },
+  "charge_stage_1": {
+   "source": "Smooth Animation.esp 0x811 (effect active during charged outro)"
+  },
+  "charge_stage_2": {
+   "source": "Smooth Animation.esp 0x816"
+  },
+  "charge_stage_3": {
+   "source": "Smooth Animation.esp 0x818"
+  }
+ },
+ "folders": {
+  "8071017": {
+   "priority": 8071017,
+   "context": "charge_stage_3",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Smooth Animation.esp\" | 0x818) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11)",
+   "meaning": "Smooth Animation charge-stage 3 effect; outro payload $ChargeD_2 + $Stagger_1 at HitFrame; also ships identical MCO_PowerAttackOutro4.hkx"
+  },
+  "8071016": {
+   "priority": 8071016,
+   "context": "charge_stage_2",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Smooth Animation.esp\" | 0x816) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11)",
+   "meaning": "Smooth Animation charge-stage 2 effect; outro payload $ChargeD_2"
+  },
+  "8071015": {
+   "priority": 8071015,
+   "context": "charge_stage_1",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Smooth Animation.esp\" | 0x811) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11)",
+   "meaning": "Smooth Animation charge-stage 1 effect; outro payload $ChargeD_1 (stage effect IDs inferred from payload event names)"
+  },
+  "8071014": {
+   "priority": 8071014,
+   "context": "left",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Keytrace.esp\" | 0x802) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11) AND (NOT ValueEqualTo(\"TrueDirectionalMovement.esp\" | 0x807, 1) OR HasMagicEffect(\"TrueDirectionalMovement.esp\" | 0x000804))",
+   "meaning": "left held; only when TDM is not in Drawn:Directional mode or TDM lock-on effect is active"
+  },
+  "8071013": {
+   "priority": 8071013,
+   "context": "back",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Keytrace.esp\" | 0x803) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11) AND (NOT ValueEqualTo(\"TrueDirectionalMovement.esp\" | 0x807, 1) OR HasMagicEffect(\"TrueDirectionalMovement.esp\" | 0x000804))",
+   "meaning": "back held; only when TDM is not in Drawn:Directional mode or TDM lock-on effect is active"
+  },
+  "8071012": {
+   "priority": 8071012,
+   "context": "right",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Keytrace.esp\" | 0x804) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11) AND (NOT ValueEqualTo(\"TrueDirectionalMovement.esp\" | 0x807, 1) OR HasMagicEffect(\"TrueDirectionalMovement.esp\" | 0x804))",
+   "meaning": "right held; only when TDM is not in Drawn:Directional mode (global 0x807 != 1) or TDM lock-on effect 0x804 is active"
+  },
+  "8071011": {
+   "priority": 8071011,
+   "context": "forward",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND HasMagicEffect(\"Keytrace.esp\" | 0x801) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11)",
+   "meaning": "forward key/thumbstick held (dTry Key Utils Keytrace forward)"
+  },
+  "8071010": {
+   "priority": 8071010,
+   "context": "base",
+   "condition": "IsActorBase(\"Skyrim.esm\" | 0x000007) AND IsEquippedRightType(1) AND NOT IsEquippedLeftType(11)",
+   "meaning": "player, one-handed sword in the right hand, no shield in the left hand; always-on base moveset"
+  }
+ },
+ "override_priority": [
+  "charge_stage_3",
+  "charge_stage_2",
+  "charge_stage_1",
+  "left",
+  "back",
+  "right",
+  "forward"
+ ],
+ "slots": {
+  "attack1": "cent_attack1",
+  "attack2": "cent_attack2",
+  "attack3": "cent_attack3",
+  "attack4": "cent_attack4",
+  "attack5": "cent_attack5",
+  "attack6": "cent_attack6",
+  "attack7": "cent_attack7",
+  "attack8": "cent_attack8",
+  "attack9": "cent_attack9",
+  "attack10": "cent_attack10",
+  "attack11": "cent_attack11",
+  "powerattack1": "cent_powerattack1",
+  "powerattack2": "cent_powerattack2",
+  "powerattack3": "cent_powerattack3",
+  "powerattack4": "cent_powerattack4",
+  "powerattack5": "cent_powerattack5",
+  "powerattack6": "cent_powerattack6",
+  "powerattack7": "cent_powerattack7",
+  "powerattack8": "cent_powerattack8",
+  "powerattack9": "cent_powerattack9",
+  "powerattack10": "cent_powerattack10",
+  "MCO_SprintAttack": "cent_sprintattack",
+  "MCO_PowerAttackLoop1": "cent_powerattackloop1",
+  "powerattackoutro1": "cent_powerattackoutro1"
+ },
+ "overrides": {
+  "forward": {
+   "powerattack1": "cent_powerattack1_forward"
+  },
+  "right": {
+   "attack1": "cent_attack_dir_right",
+   "attack2": "cent_attack_dir_right",
+   "attack3": "cent_attack_dir_right",
+   "attack4": "cent_attack_dir_right",
+   "attack5": "cent_attack_dir_right",
+   "attack6": "cent_attack_dir_right",
+   "attack7": "cent_attack_dir_right",
+   "attack8": "cent_attack_dir_right",
+   "attack9": "cent_attack_dir_right",
+   "attack10": "cent_attack_dir_right"
+  },
+  "left": {
+   "attack1": "cent_attack_dir_left",
+   "attack2": "cent_attack_dir_left",
+   "attack3": "cent_attack_dir_left",
+   "attack4": "cent_attack_dir_left",
+   "attack5": "cent_attack_dir_left",
+   "attack6": "cent_attack_dir_left",
+   "attack7": "cent_attack_dir_left",
+   "attack8": "cent_attack_dir_left",
+   "attack9": "cent_attack_dir_left",
+   "attack10": "cent_attack_dir_left"
+  },
+  "back": {
+   "attack1": "cent_attack_dir_back",
+   "attack2": "cent_attack_dir_back",
+   "attack3": "cent_attack_dir_back",
+   "attack4": "cent_attack_dir_back",
+   "attack5": "cent_attack_dir_back",
+   "attack6": "cent_attack_dir_back",
+   "attack7": "cent_attack_dir_back",
+   "attack8": "cent_attack_dir_back",
+   "attack9": "cent_attack_dir_back",
+   "attack10": "cent_attack_dir_back",
+   "powerattack1": "cent_chargeintro"
+  },
+  "charge_stage_1": {
+   "powerattackoutro1": "cent_outro_charge1"
+  },
+  "charge_stage_2": {
+   "powerattackoutro1": "cent_outro_charge2"
+  },
+  "charge_stage_3": {
+   "powerattackoutro1": "cent_outro_charge3",
+   "powerattackoutro4": "cent_outro_charge3"
+  }
+ },
+ "starts": {
+  "normal": "attack1",
+  "power": "powerattack1",
+  "sprint_forward": "MCO_SprintAttack"
+ },
+ "charge": {
+  "trigger": "context back + power start (powerattack1 request resolves to cent_chargeintro via 8071013)",
+  "intro": "cent_chargeintro",
+  "loop": "cent_powerattackloop1",
+  "outro_slot": "powerattackoutro1",
+  "outro": "cent_powerattackoutro1",
+  "loop_cycle_frames": 100,
+  "loop_cycle_dur": 3.3333,
+  "stage_attack_seconds": [
+   1.233333,
+   2.766666,
+   4.299999
+  ],
+  "stage_attack_source": "PIE.$ChargeE_1 @1.233s, PIE.$ChargeE_2 @2.767s, PIE.$ChargeE_3 @4.3s in 8071010/MCO_PowerAttackLoop1.hkx",
+  "stage_repeat_seconds": 1.533333,
+  "stage_outros": {
+   "1": {
+    "clip": "cent_outro_charge1",
+    "payload": [
+     "$ChargeD_1"
+    ]
+   },
+   "2": {
+    "clip": "cent_outro_charge2",
+    "payload": [
+     "$ChargeD_2"
+    ]
+   },
+   "3": {
+    "clip": "cent_outro_charge3",
+    "payload": [
+     "$ChargeD_2",
+     "$Stagger_1 @HitFrame"
+    ],
+    "extra_source": "8071017/MCO_PowerAttackOutro4.hkx identical file"
+   }
+  },
+  "outro_chains": false,
+  "outro_note": "outro files have MCO_Recovery@1.0s (frac 0.7317) and attackStop@1.267s (frac 0.9268) but no MCO_WinOpen/MCO_PowerWinOpen and no nextattack/nextpowerattack -> no chaining out of the outro in the data"
+ },
+ "finisher": {
+  "mod_rule": "Power attacks are a separate Skyrim power-attack input (not every-Nth-hit). Current clip's next.power pointer selects the follow-up power node; next.normal selects the normal follow-up.",
+  "single_button_fallback": {
+   "every": 3,
+   "at_step_mod": 2,
+   "edge": "power",
+   "note": "press #3 of a chain calls current_clip.next.power; after that power clip, continue with its next.normal on normal presses"
+  },
+  "power_input_recommended": "separate MELEE_CONTROL (0xB2F377E8) or hold threshold on attack control; back+held power = charge"
+ },
+ "controller": {
+  "replace_flat_banks": true,
+  "window_mode": "per_clip",
+  "window_open_fraction_range": [
+   0.2727,
+   0.6818
+  ],
+  "window_close_fraction_range": [
+   0.3906,
+   0.8947
+  ],
+  "legacy_cancel_fraction": 0.7,
+  "lock_rule": "ignore presses before clip.window.open; chain only inside [window.open, window.close]; after window.close the clip is in recovery and a fresh press must not chain",
+  "reset_on_end": true,
+  "move_min": 1.0,
+  "adaptive_rate": true,
+  "adaptive_exclude": [
+   "cent_chargeintro",
+   "cent_powerattackloop1",
+   "cent_powerattackoutro1",
+   "cent_outro_charge1",
+   "cent_outro_charge2",
+   "cent_outro_charge3"
+  ],
+  "sprint_gate": "TASK::IS_PED_SPRINTING and moving forward; only selects sprint_forward start (MCO_SprintAttack); next pointers then follow normally",
+  "tdm_gate": "ignore in GTA VI (no TDM): directional overrides always enabled; if a lock-on state exists, use it to gate left/right/back like TDM Drawn:Directional",
+  "combo_reset": "attackStop (clip end) ends the MCO attack state: next press starts again from starts.normal/power; replaces combo_gap latch for this kit"
+ },
+ "clips": {
+  "cent_attack1": {
+   "clip": "cent_attack1",
+   "file": "cent_attack1.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack1.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.3,
+    "close": 0.5
+   },
+   "window_src": {
+    "open": 0.6,
+    "close": 1.0
+   },
+   "recovery": 0.5,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.225
+   ],
+   "hits": [
+    0.2542
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.43
+    ],
+    "max_abs_m": [
+     0.0,
+     0.43,
+     0.0
+    ]
+   },
+   "slot": "attack1",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack2": {
+   "clip": "cent_attack2",
+   "file": "cent_attack2.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack2.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack3",
+    "power": "powerattack3"
+   },
+   "window": {
+    "open": 0.35,
+    "close": 0.5667
+   },
+   "window_src": {
+    "open": 0.7,
+    "close": 1.1333
+   },
+   "recovery": 0.5667,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.2667
+   ],
+   "hits": [
+    0.2942
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.31
+    ],
+    "max_abs_m": [
+     0.0,
+     1.31,
+     0.0
+    ]
+   },
+   "slot": "attack2",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack3": {
+   "clip": "cent_attack3",
+   "file": "cent_attack3.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 56,
+   "dur": 1.8333,
+   "source_frames": 55,
+   "source_duration": 1.8333,
+   "source": [
+    "8071010/mco_attack3.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack4",
+    "power": "powerattack4"
+   },
+   "window": {
+    "open": 0.3455,
+    "close": 0.5818
+   },
+   "window_src": {
+    "open": 0.6333,
+    "close": 1.0667
+   },
+   "recovery": 0.5818,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1273,
+   "weaponswing": [
+    0.2636
+   ],
+   "hits": [
+    0.2818
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.66
+    ],
+    "max_abs_m": [
+     0.0,
+     0.66,
+     0.0
+    ]
+   },
+   "slot": "attack3",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack4": {
+   "clip": "cent_attack4",
+   "file": "cent_attack4.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack4.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack5",
+    "power": "powerattack3"
+   },
+   "window": {
+    "open": 0.35,
+    "close": 0.5667
+   },
+   "window_src": {
+    "open": 0.7,
+    "close": 1.1333
+   },
+   "recovery": 0.5667,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.2667
+   ],
+   "hits": [
+    0.2942
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.31
+    ],
+    "max_abs_m": [
+     0.0,
+     1.31,
+     0.0
+    ]
+   },
+   "slot": "attack4",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack5": {
+   "clip": "cent_attack5",
+   "file": "cent_attack5.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack5.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.3,
+    "close": 0.5
+   },
+   "window_src": {
+    "open": 0.6,
+    "close": 1.0
+   },
+   "recovery": 0.5,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.225
+   ],
+   "hits": [
+    0.2542
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "attack5",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack6": {
+   "clip": "cent_attack6",
+   "file": "cent_attack6.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack6.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack5",
+    "power": "powerattack3"
+   },
+   "window": {
+    "open": 0.35,
+    "close": 0.5667
+   },
+   "window_src": {
+    "open": 0.7,
+    "close": 1.1333
+   },
+   "recovery": 0.5667,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.2667
+   ],
+   "hits": [
+    0.2942
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.31
+    ],
+    "max_abs_m": [
+     0.0,
+     1.31,
+     0.0
+    ]
+   },
+   "slot": "attack6",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack7": {
+   "clip": "cent_attack7",
+   "file": "cent_attack7.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 70,
+   "dur": 2.3,
+   "source_frames": 69,
+   "source_duration": 2.3,
+   "source": [
+    "8071010/mco_attack7.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.3913,
+    "close": 0.5652
+   },
+   "window_src": {
+    "open": 0.9,
+    "close": 1.3
+   },
+   "recovery": 0.5652,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1014,
+   "weaponswing": [
+    0.3261
+   ],
+   "hits": [
+    0.3514
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "attack7",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack8": {
+   "clip": "cent_attack8",
+   "file": "cent_attack8.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 70,
+   "dur": 2.3,
+   "source_frames": 69,
+   "source_duration": 2.3,
+   "source": [
+    "8071010/mco_attack8.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.3913,
+    "close": 0.5652
+   },
+   "window_src": {
+    "open": 0.9,
+    "close": 1.3
+   },
+   "recovery": 0.5652,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1014,
+   "weaponswing": [
+    0.3261
+   ],
+   "hits": [
+    0.3514
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "attack8",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack9": {
+   "clip": "cent_attack9",
+   "file": "cent_attack9.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 56,
+   "dur": 1.8333,
+   "source_frames": 55,
+   "source_duration": 1.8333,
+   "source": [
+    "8071010/mco_attack9.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.3273,
+    "close": 0.5455
+   },
+   "window_src": {
+    "open": 0.6,
+    "close": 1.0
+   },
+   "recovery": 0.5455,
+   "attack_stop": 1.0909,
+   "pre_hit": 0.1273,
+   "weaponswing": [
+    0.2455
+   ],
+   "hits": [
+    0.2773
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "attack9",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_attack10": {
+   "clip": "cent_attack10",
+   "file": "cent_attack10.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 56,
+   "dur": 1.8333,
+   "source_frames": 55,
+   "source_duration": 1.8333,
+   "source": [
+    "8071010/mco_attack10.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.2727,
+    "close": 0.4546
+   },
+   "window_src": {
+    "open": 0.5,
+    "close": 0.8333
+   },
+   "recovery": 0.4546,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1273,
+   "weaponswing": [
+    0.1636
+   ],
+   "hits": [
+    0.1845
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.21
+    ],
+    "max_abs_m": [
+     0.0,
+     0.21,
+     0.0
+    ]
+   },
+   "slot": "attack10",
+   "reachable_in": [
+    "neutral"
+   ]
+  },
+  "cent_attack11": {
+   "clip": "cent_attack11",
+   "file": "cent_attack11.vian",
+   "kind": "normal",
+   "contexts": [
+    "base"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071010/mco_attack11.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack3",
+    "power": "powerattack3"
+   },
+   "window": {
+    "open": 0.35,
+    "close": 0.5667
+   },
+   "window_src": {
+    "open": 0.7,
+    "close": 1.1333
+   },
+   "recovery": 0.5667,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1167,
+   "weaponswing": [
+    0.2667
+   ],
+   "hits": [
+    0.2942
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.31
+    ],
+    "max_abs_m": [
+     0.0,
+     1.31,
+     0.0
+    ]
+   },
+   "slot": "attack11",
+   "reachable_in": [],
+   "unused": true,
+   "notes": "no nextattack/nextpowerattack edge in the pack targets attack11; unreachable in the authored chain"
+  },
+  "cent_powerattack1": {
+   "clip": "cent_powerattack1",
+   "file": "cent_powerattack1.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 65,
+   "dur": 2.1333,
+   "source_frames": 64,
+   "source_duration": 2.1333,
+   "source": [
+    "8071010/mco_powerattack1.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack10",
+    "power": "powerattack7"
+   },
+   "window": {
+    "open": 0.3125,
+    "close": 0.3906
+   },
+   "window_src": {
+    "open": 0.6667,
+    "close": 0.8333
+   },
+   "recovery": 0.3906,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1094,
+   "weaponswing": [
+    0.2266
+   ],
+   "hits": [
+    0.2422
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "powerattack1",
+   "reachable_in": [
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattack2": {
+   "clip": "cent_powerattack2",
+   "file": "cent_powerattack2.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 74,
+   "dur": 2.4333,
+   "source_frames": 73,
+   "source_duration": 2.4333,
+   "source": [
+    "8071010/mco_powerattack2.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack7",
+    "power": "powerattack9"
+   },
+   "window": {
+    "open": 0.548,
+    "close": 0.6438
+   },
+   "window_src": {
+    "open": 1.3333,
+    "close": 1.5667
+   },
+   "recovery": 0.6438,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1027,
+   "weaponswing": [
+    0.2877,
+    0.4658
+   ],
+   "hits": [
+    0.3425,
+    0.4521
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.43
+    ],
+    "max_abs_m": [
+     0.0,
+     1.43,
+     0.0
+    ]
+   },
+   "slot": "powerattack2",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_powerattack3": {
+   "clip": "cent_powerattack3",
+   "file": "cent_powerattack3.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 66,
+   "dur": 2.1667,
+   "source_frames": 65,
+   "source_duration": 2.1667,
+   "source": [
+    "8071010/mco_powerattack3.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack8",
+    "power": "powerattack10"
+   },
+   "window": {
+    "open": 0.3846,
+    "close": 0.4615
+   },
+   "window_src": {
+    "open": 0.8333,
+    "close": 1.0
+   },
+   "recovery": 0.4615,
+   "attack_stop": 1.0,
+   "pre_hit": 0.0923,
+   "weaponswing": [
+    0.2154
+   ],
+   "hits": [
+    0.2461
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.54
+    ],
+    "max_abs_m": [
+     0.0,
+     1.54,
+     0.0
+    ]
+   },
+   "slot": "powerattack3",
+   "reachable_in": [
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_powerattack4": {
+   "clip": "cent_powerattack4",
+   "file": "cent_powerattack4.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 55,
+   "dur": 1.8,
+   "source_frames": 54,
+   "source_duration": 1.8,
+   "source": [
+    "8071010/mco_powerattack4.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack9",
+    "power": "powerattack5"
+   },
+   "window": {
+    "open": 0.463,
+    "close": 0.5185
+   },
+   "window_src": {
+    "open": 0.8333,
+    "close": 0.9333
+   },
+   "recovery": 0.5185,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1111,
+   "hits": [
+    0.2963
+   ],
+   "collision": [
+    {
+     "t": 0.0,
+     "frac": 0.0,
+     "event": "Collision_AttackStart"
+    },
+    {
+     "t": 0.4667,
+     "frac": 0.2593,
+     "event": "Collision_Add.Node(NPC R Toe0 [RToe])|Scale(3)"
+    },
+    {
+     "t": 0.6333,
+     "frac": 0.3519,
+     "event": "Collision_AttackEnd"
+    }
+   ],
+   "sounds": [
+    {
+     "t": 0.4667,
+     "frac": 0.2593,
+     "event": "SoundPlay.WPNSwingUnarmed"
+    }
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.22
+    ],
+    "max_abs_m": [
+     0.0,
+     1.22,
+     0.0
+    ]
+   },
+   "slot": "powerattack4",
+   "reachable_in": [
+    "back",
+    "forward",
+    "neutral"
+   ]
+  },
+  "cent_powerattack5": {
+   "clip": "cent_powerattack5",
+   "file": "cent_powerattack5.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 66,
+   "dur": 2.1667,
+   "source_frames": 65,
+   "source_duration": 2.1667,
+   "source": [
+    "8071010/mco_powerattack5.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack8",
+    "power": "powerattack10"
+   },
+   "window": {
+    "open": 0.3846,
+    "close": 0.4615
+   },
+   "window_src": {
+    "open": 0.8333,
+    "close": 1.0
+   },
+   "recovery": 0.4615,
+   "attack_stop": 1.0,
+   "pre_hit": 0.0923,
+   "weaponswing": [
+    0.2154
+   ],
+   "hits": [
+    0.2461
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.54
+    ],
+    "max_abs_m": [
+     0.0,
+     1.54,
+     0.0
+    ]
+   },
+   "slot": "powerattack5",
+   "reachable_in": [
+    "back",
+    "forward",
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattack6": {
+   "clip": "cent_powerattack6",
+   "file": "cent_powerattack6.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 55,
+   "dur": 1.8,
+   "source_frames": 54,
+   "source_duration": 1.8,
+   "source": [
+    "8071010/mco_powerattack6.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack9",
+    "power": "powerattack5"
+   },
+   "window": {
+    "open": 0.463,
+    "close": 0.5185
+   },
+   "window_src": {
+    "open": 0.8333,
+    "close": 0.9333
+   },
+   "recovery": 0.5185,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1111,
+   "hits": [
+    0.2963
+   ],
+   "collision": [
+    {
+     "t": 0.06,
+     "frac": 0.0333,
+     "event": "Collision_AttackStart"
+    },
+    {
+     "t": 0.4667,
+     "frac": 0.2593,
+     "event": "Collision_Add.Node(NPC R Toe0 [RToe])|Scale(3)"
+    },
+    {
+     "t": 0.6333,
+     "frac": 0.3519,
+     "event": "Collision_AttackEnd"
+    }
+   ],
+   "sounds": [
+    {
+     "t": 0.4667,
+     "frac": 0.2593,
+     "event": "SoundPlay.WPNSwingUnarmed"
+    }
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.22
+    ],
+    "max_abs_m": [
+     0.0,
+     1.22,
+     0.0
+    ]
+   },
+   "slot": "powerattack6",
+   "reachable_in": [
+    "left",
+    "right"
+   ]
+  },
+  "cent_powerattack7": {
+   "clip": "cent_powerattack7",
+   "file": "cent_powerattack7.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 72,
+   "dur": 2.3667,
+   "source_frames": 71,
+   "source_duration": 2.3667,
+   "source": [
+    "8071010/mco_powerattack7.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack2",
+    "power": "powerattack8"
+   },
+   "window": {
+    "open": 0.3521,
+    "close": 0.5634
+   },
+   "window_src": {
+    "open": 0.8333,
+    "close": 1.3333
+   },
+   "recovery": 0.5634,
+   "attack_stop": 1.0,
+   "pre_hit": 0.0775,
+   "weaponswing": [
+    0.169
+   ],
+   "hits": [
+    0.1887
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.17
+    ],
+    "max_abs_m": [
+     0.0,
+     0.17,
+     0.0
+    ]
+   },
+   "slot": "powerattack7",
+   "reachable_in": [
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattack8": {
+   "clip": "cent_powerattack8",
+   "file": "cent_powerattack8.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 70,
+   "dur": 2.3,
+   "source_frames": 69,
+   "source_duration": 2.3,
+   "source": [
+    "8071010/mco_powerattack8.hkx"
+   ],
+   "attack_speed": 1.2,
+   "next": {
+    "normal": "attack3",
+    "power": "powerattack7"
+   },
+   "window": {
+    "open": 0.3261,
+    "close": 0.5072
+   },
+   "window_src": {
+    "open": 0.75,
+    "close": 1.1667
+   },
+   "recovery": 0.5072,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1087,
+   "weaponswing": [
+    0.2101
+   ],
+   "hits": [
+    0.2246
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.71
+    ],
+    "max_abs_m": [
+     0.0,
+     0.71,
+     0.0
+    ]
+   },
+   "slot": "powerattack8",
+   "reachable_in": [
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattack9": {
+   "clip": "cent_powerattack9",
+   "file": "cent_powerattack9.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 78,
+   "dur": 2.5667,
+   "source_frames": 77,
+   "source_duration": 2.5667,
+   "source": [
+    "8071010/mco_powerattack9.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack7",
+    "power": "powerattack9"
+   },
+   "window": {
+    "open": 0.5065,
+    "close": 0.6364
+   },
+   "window_src": {
+    "open": 1.3,
+    "close": 1.6333
+   },
+   "recovery": 0.6364,
+   "attack_stop": 1.0,
+   "pre_hit": 0.0974,
+   "weaponswing": [
+    0.4156,
+    0.2467
+   ],
+   "hits": [
+    0.2987,
+    0.4026
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.33
+    ],
+    "max_abs_m": [
+     0.0,
+     0.33,
+     0.0
+    ]
+   },
+   "slot": "powerattack9",
+   "reachable_in": [
+    "back",
+    "forward",
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattack10": {
+   "clip": "cent_powerattack10",
+   "file": "cent_powerattack10.vian",
+   "kind": "power",
+   "contexts": [
+    "base"
+   ],
+   "frames": 74,
+   "dur": 2.4333,
+   "source_frames": 73,
+   "source_duration": 2.4333,
+   "source": [
+    "8071010/mco_powerattack10.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack7",
+    "power": "powerattack9"
+   },
+   "window": {
+    "open": 0.548,
+    "close": 0.6438
+   },
+   "window_src": {
+    "open": 1.3333,
+    "close": 1.5667
+   },
+   "recovery": 0.6438,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1027,
+   "weaponswing": [
+    0.2877,
+    0.4658
+   ],
+   "hits": [
+    0.3425,
+    0.4521
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     1.43
+    ],
+    "max_abs_m": [
+     0.0,
+     1.43,
+     0.0
+    ]
+   },
+   "slot": "powerattack10",
+   "reachable_in": [
+    "back",
+    "forward",
+    "left",
+    "neutral",
+    "right"
+   ]
+  },
+  "cent_powerattackloop1": {
+   "clip": "cent_powerattackloop1",
+   "file": "cent_powerattackloop1.vian",
+   "kind": "charge_loop",
+   "contexts": [
+    "base"
+   ],
+   "frames": 100,
+   "dur": 3.3333,
+   "source_frames": 762,
+   "source_duration": 25.4,
+   "source": [
+    "8071010/MCO_PowerAttackLoop1.hkx"
+   ],
+   "attack_speed": null,
+   "loop": true,
+   "loop_start": 0,
+   "notes": "source HKX is a 100-frame pose loop repeated 7.62x (763 raw frames/25.4s); prototype out/ file is trimmed to one 100-frame loop with loop=1 (passes test_v3 loop seam, 0.040 deg); raw 763-frame one-shot kept at work/raw/",
+   "next": null,
+   "payload_events": [
+    {
+     "t": 1.2333,
+     "frac": 0.0486,
+     "event": "ChargeE_1"
+    },
+    {
+     "t": 2.7667,
+     "frac": 0.1089,
+     "event": "ChargeE_2"
+    },
+    {
+     "t": 4.3,
+     "frac": 0.1693,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 5.8333,
+     "frac": 0.2297,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 7.3667,
+     "frac": 0.29,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 8.9,
+     "frac": 0.3504,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 10.4333,
+     "frac": 0.4108,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 11.9667,
+     "frac": 0.4711,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 13.5,
+     "frac": 0.5315,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 15.0333,
+     "frac": 0.5919,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 16.5667,
+     "frac": 0.6522,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 18.1,
+     "frac": 0.7126,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 19.6333,
+     "frac": 0.773,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 21.1667,
+     "frac": 0.8333,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 22.7,
+     "frac": 0.8937,
+     "event": "ChargeE_3"
+    },
+    {
+     "t": 24.2333,
+     "frac": 0.9541,
+     "event": "ChargeE_3"
+    }
+   ],
+   "slot": "MCO_PowerAttackLoop1",
+   "reachable_in": [
+    "back"
+   ]
+  },
+  "cent_powerattackoutro1": {
+   "clip": "cent_powerattackoutro1",
+   "file": "cent_powerattackoutro1.vian",
+   "kind": "charge_outro",
+   "contexts": [
+    "base"
+   ],
+   "frames": 42,
+   "dur": 1.3667,
+   "source_frames": 41,
+   "source_duration": 1.3667,
+   "source": [
+    "8071010/MCO_PowerAttackOutro1.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": null,
+   "attack_stop": 0.9268,
+   "recovery": 0.7317,
+   "pre_hit": 0.1829,
+   "weaponswing": [
+    0.2805
+   ],
+   "hits": [
+    0.3293
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     2.93
+    ],
+    "max_abs_m": [
+     0.0,
+     2.93,
+     0.0
+    ]
+   },
+   "slot": "powerattackoutro1",
+   "reachable_in": [
+    "back"
+   ]
+  },
+  "cent_sprintattack": {
+   "clip": "cent_sprintattack",
+   "file": "cent_sprintattack.vian",
+   "kind": "sprint",
+   "contexts": [
+    "base"
+   ],
+   "frames": 58,
+   "dur": 1.9,
+   "source_frames": 57,
+   "source_duration": 1.9,
+   "source": [
+    "8071010/MCO_SprintAttack.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack6",
+    "power": "powerattack2"
+   },
+   "window": {
+    "open": 0.5965,
+    "close": 0.7018
+   },
+   "window_src": {
+    "open": 1.1333,
+    "close": 1.3333
+   },
+   "recovery": 0.7018,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1228,
+   "weaponswing": [
+    0.2632
+   ],
+   "hits": [
+    0.2982
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     3.94
+    ],
+    "max_abs_m": [
+     0.0,
+     3.94,
+     0.0
+    ]
+   },
+   "slot": "MCO_SprintAttack",
+   "reachable_in": [
+    "neutral"
+   ]
+  },
+  "cent_powerattack1_forward": {
+   "clip": "cent_powerattack1_forward",
+   "file": "cent_powerattack1_forward.vian",
+   "kind": "power",
+   "contexts": [
+    "forward"
+   ],
+   "frames": 48,
+   "dur": 1.5667,
+   "source_frames": 47,
+   "source_duration": 1.5667,
+   "source": [
+    "8071011/mco_powerattack1.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack6",
+    "power": "powerattack1"
+   },
+   "window": {
+    "open": 0.6808,
+    "close": 0.8936
+   },
+   "window_src": {
+    "open": 1.0667,
+    "close": 1.4
+   },
+   "recovery": 0.851,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1489,
+   "weaponswing": [
+    0.3617
+   ],
+   "hits": [
+    0.4681
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     0.96
+    ],
+    "max_abs_m": [
+     0.0,
+     0.96,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "forward",
+    "slots": [
+     "powerattack1"
+    ],
+    "tdm_gate": false
+   },
+   "reachable_in": [
+    "forward"
+   ]
+  },
+  "cent_attack_dir_right": {
+   "clip": "cent_attack_dir_right",
+   "file": "cent_attack_dir_right.vian",
+   "kind": "directional_normal",
+   "contexts": [
+    "right"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071012/mco_attack1.hkx",
+    "8071012/mco_attack10.hkx",
+    "8071012/mco_attack2.hkx",
+    "8071012/mco_attack3.hkx",
+    "8071012/mco_attack4.hkx",
+    "8071012/mco_attack5.hkx",
+    "8071012/mco_attack6.hkx",
+    "8071012/mco_attack7.hkx",
+    "8071012/mco_attack8.hkx",
+    "8071012/mco_attack9.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack1",
+    "power": "powerattack6"
+   },
+   "window": {
+    "open": 0.5333,
+    "close": 0.6333
+   },
+   "window_src": {
+    "open": 1.0667,
+    "close": 1.2667
+   },
+   "recovery": 0.6333,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1,
+   "hits": [
+    0.4
+   ],
+   "collision": [
+    {
+     "t": 0.06,
+     "frac": 0.03,
+     "event": "Collision_AttackStart"
+    },
+    {
+     "t": 0.7667,
+     "frac": 0.3833,
+     "event": "Collision_Add.Node(NPC L MagicNode [LMag])|Scale(3)"
+    },
+    {
+     "t": 0.9,
+     "frac": 0.45,
+     "event": "Collision_AttackEnd"
+    }
+   ],
+   "sounds": [
+    {
+     "t": 0.7667,
+     "frac": 0.3833,
+     "event": "SoundPlay.WPNSwingUnarmed"
+    }
+   ],
+   "motion": {
+    "dominant": "right",
+    "end_xy_m": [
+     2.36,
+     0.77
+    ],
+    "max_abs_m": [
+     2.36,
+     0.77,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "right",
+    "slots": [
+     "attack1",
+     "attack2",
+     "attack3",
+     "attack4",
+     "attack5",
+     "attack6",
+     "attack7",
+     "attack8",
+     "attack9",
+     "attack10"
+    ],
+    "tdm_gate": true
+   },
+   "reachable_in": [
+    "right"
+   ]
+  },
+  "cent_attack_dir_back": {
+   "clip": "cent_attack_dir_back",
+   "file": "cent_attack_dir_back.vian",
+   "kind": "directional_normal",
+   "contexts": [
+    "back"
+   ],
+   "frames": 80,
+   "dur": 2.6333,
+   "source_frames": 79,
+   "source_duration": 2.6333,
+   "source": [
+    "8071013/mco_attack1.hkx",
+    "8071013/mco_attack10.hkx",
+    "8071013/mco_attack2.hkx",
+    "8071013/mco_attack3.hkx",
+    "8071013/mco_attack4.hkx",
+    "8071013/mco_attack5.hkx",
+    "8071013/mco_attack6.hkx",
+    "8071013/mco_attack7.hkx",
+    "8071013/mco_attack8.hkx",
+    "8071013/mco_attack9.hkx"
+   ],
+   "attack_speed": 1.2,
+   "next": {
+    "normal": "attack4",
+    "power": "powerattack4"
+   },
+   "window": {
+    "open": 0.4684,
+    "close": 0.6582
+   },
+   "window_src": {
+    "open": 1.2333,
+    "close": 1.7333
+   },
+   "recovery": 0.6582,
+   "attack_stop": 1.0,
+   "pre_hit": 0.076,
+   "weaponswing": [
+    0.3734
+   ],
+   "hits": [
+    0.3892
+   ],
+   "motion": {
+    "dominant": "back",
+    "end_xy_m": [
+     0.0,
+     -2.6
+    ],
+    "max_abs_m": [
+     0.0,
+     2.6,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "back",
+    "slots": [
+     "attack1",
+     "attack2",
+     "attack3",
+     "attack4",
+     "attack5",
+     "attack6",
+     "attack7",
+     "attack8",
+     "attack9",
+     "attack10"
+    ],
+    "tdm_gate": true
+   },
+   "reachable_in": [
+    "back"
+   ]
+  },
+  "cent_chargeintro": {
+   "clip": "cent_chargeintro",
+   "file": "cent_chargeintro.vian",
+   "kind": "charge_intro",
+   "contexts": [
+    "back"
+   ],
+   "frames": 13,
+   "dur": 0.4,
+   "source_frames": 12,
+   "source_duration": 0.4,
+   "source": [
+    "8071013/mco_powerattack1.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": null,
+   "charged_attack": true,
+   "motion": {
+    "dominant": "in-place",
+    "end_xy_m": [
+     0.0,
+     0.0
+    ],
+    "max_abs_m": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "back",
+    "slots": [
+     "powerattack1"
+    ],
+    "tdm_gate": true
+   },
+   "reachable_in": [
+    "back"
+   ]
+  },
+  "cent_attack_dir_left": {
+   "clip": "cent_attack_dir_left",
+   "file": "cent_attack_dir_left.vian",
+   "kind": "directional_normal",
+   "contexts": [
+    "left"
+   ],
+   "frames": 61,
+   "dur": 2.0,
+   "source_frames": 60,
+   "source_duration": 2.0,
+   "source": [
+    "8071014/mco_attack1.hkx",
+    "8071014/mco_attack10.hkx",
+    "8071014/mco_attack2.hkx",
+    "8071014/mco_attack3.hkx",
+    "8071014/mco_attack4.hkx",
+    "8071014/mco_attack5.hkx",
+    "8071014/mco_attack6.hkx",
+    "8071014/mco_attack7.hkx",
+    "8071014/mco_attack8.hkx",
+    "8071014/mco_attack9.hkx"
+   ],
+   "attack_speed": 1.0,
+   "next": {
+    "normal": "attack1",
+    "power": "powerattack6"
+   },
+   "window": {
+    "open": 0.5333,
+    "close": 0.7167
+   },
+   "window_src": {
+    "open": 1.0667,
+    "close": 1.4333
+   },
+   "recovery": 0.7167,
+   "attack_stop": 1.0,
+   "pre_hit": 0.1,
+   "hits": [
+    0.4
+   ],
+   "collision": [
+    {
+     "t": 0.06,
+     "frac": 0.03,
+     "event": "Collision_AttackStart"
+    },
+    {
+     "t": 0.75,
+     "frac": 0.375,
+     "event": "Collision_Add.Node(NPC L MagicNode [LMag])|Scale(3)"
+    },
+    {
+     "t": 0.9,
+     "frac": 0.45,
+     "event": "Collision_AttackEnd"
+    }
+   ],
+   "sounds": [
+    {
+     "t": 0.7,
+     "frac": 0.35,
+     "event": "SoundPlay.WPNSwingUnarmed"
+    }
+   ],
+   "motion": {
+    "dominant": "left",
+    "end_xy_m": [
+     -2.09,
+     0.79
+    ],
+    "max_abs_m": [
+     2.09,
+     0.79,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "left",
+    "slots": [
+     "attack1",
+     "attack2",
+     "attack3",
+     "attack4",
+     "attack5",
+     "attack6",
+     "attack7",
+     "attack8",
+     "attack9",
+     "attack10"
+    ],
+    "tdm_gate": true
+   },
+   "reachable_in": [
+    "left"
+   ]
+  },
+  "cent_outro_charge1": {
+   "clip": "cent_outro_charge1",
+   "file": "cent_outro_charge1.vian",
+   "kind": "charge_outro",
+   "contexts": [
+    "charge_stage_1"
+   ],
+   "frames": 42,
+   "dur": 1.3667,
+   "source_frames": 41,
+   "source_duration": 1.3667,
+   "source": [
+    "8071015/MCO_PowerAttackOutro1.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": null,
+   "attack_stop": 0.9268,
+   "recovery": 0.7317,
+   "pre_hit": 0.1829,
+   "weaponswing": [
+    0.2805
+   ],
+   "hits": [
+    0.3293
+   ],
+   "payload_events": [
+    {
+     "t": 0.06,
+     "frac": 0.0439,
+     "event": "ChargeD_1"
+    }
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     2.93
+    ],
+    "max_abs_m": [
+     0.0,
+     2.93,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "charge_stage_1",
+    "slots": [
+     "powerattackoutro1"
+    ],
+    "tdm_gate": false
+   },
+   "pose_alias": "cent_powerattackoutro1",
+   "reachable_in": [
+    "charge_stage_effects"
+   ]
+  },
+  "cent_outro_charge2": {
+   "clip": "cent_outro_charge2",
+   "file": "cent_outro_charge2.vian",
+   "kind": "charge_outro",
+   "contexts": [
+    "charge_stage_2"
+   ],
+   "frames": 42,
+   "dur": 1.3667,
+   "source_frames": 41,
+   "source_duration": 1.3667,
+   "source": [
+    "8071016/MCO_PowerAttackOutro1.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": null,
+   "attack_stop": 0.9268,
+   "recovery": 0.7317,
+   "pre_hit": 0.1829,
+   "weaponswing": [
+    0.2805
+   ],
+   "hits": [
+    0.3293
+   ],
+   "payload_events": [
+    {
+     "t": 0.06,
+     "frac": 0.0439,
+     "event": "ChargeD_2"
+    }
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     2.93
+    ],
+    "max_abs_m": [
+     0.0,
+     2.93,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "charge_stage_2",
+    "slots": [
+     "powerattackoutro1"
+    ],
+    "tdm_gate": false
+   },
+   "pose_alias": "cent_powerattackoutro1",
+   "reachable_in": [
+    "charge_stage_effects"
+   ]
+  },
+  "cent_outro_charge3": {
+   "clip": "cent_outro_charge3",
+   "file": "cent_outro_charge3.vian",
+   "kind": "charge_outro",
+   "contexts": [
+    "charge_stage_3"
+   ],
+   "frames": 42,
+   "dur": 1.3667,
+   "source_frames": 41,
+   "source_duration": 1.3667,
+   "source": [
+    "8071017/MCO_PowerAttackOutro1.hkx",
+    "8071017/MCO_PowerAttackOutro4.hkx"
+   ],
+   "attack_speed": 1.1,
+   "next": null,
+   "attack_stop": 0.9268,
+   "recovery": 0.7317,
+   "pre_hit": 0.1829,
+   "weaponswing": [
+    0.2805
+   ],
+   "hits": [
+    0.3293
+   ],
+   "payload_events": [
+    {
+     "t": 0.06,
+     "frac": 0.0439,
+     "event": "ChargeD_2"
+    },
+    {
+     "t": 0.45,
+     "frac": 0.3293,
+     "event": "Stagger_1"
+    }
+   ],
+   "motion": {
+    "dominant": "forward",
+    "end_xy_m": [
+     0.0,
+     2.93
+    ],
+    "max_abs_m": [
+     0.0,
+     2.93,
+     0.0
+    ]
+   },
+   "override": {
+    "context": "charge_stage_3",
+    "slots": [
+     "powerattackoutro1"
+    ],
+    "tdm_gate": false
+   },
+   "pose_alias": "cent_powerattackoutro1",
+   "reachable_in": [
+    "charge_stage_effects"
+   ]
+  }
+ }
+}

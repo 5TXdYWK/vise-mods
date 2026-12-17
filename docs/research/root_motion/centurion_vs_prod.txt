@@ -1,0 +1,32 @@
+cent_attack1.vian                v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack10.vian               v4 frames=56 out=62436 prod=61988 delta=448 expect_root=448 same_pose_prefix=False
+cent_attack11.vian               v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack2.vian                v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack3.vian                v4 frames=56 out=62436 prod=61988 delta=448 expect_root=448 same_pose_prefix=False
+cent_attack4.vian                v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack5.vian                v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack6.vian                v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack7.vian                v4 frames=70 out=77500 prod=76940 delta=560 expect_root=560 same_pose_prefix=False
+cent_attack8.vian                v4 frames=70 out=77500 prod=76940 delta=560 expect_root=560 same_pose_prefix=False
+cent_attack9.vian                v4 frames=56 out=62436 prod=61988 delta=448 expect_root=448 same_pose_prefix=False
+cent_attack_dir_back.vian        v4 frames=80 out=88260 prod=87620 delta=640 expect_root=640 same_pose_prefix=False
+cent_attack_dir_left.vian        v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_attack_dir_right.vian       v4 frames=61 out=67816 prod=67328 delta=488 expect_root=488 same_pose_prefix=False
+cent_chargeintro.vian            v3 frames=13 IDENTICAL to production prototype
+cent_outro_charge1.vian          v4 frames=42 out=47372 prod=47036 delta=336 expect_root=336 same_pose_prefix=False
+cent_outro_charge2.vian          v4 frames=42 out=47372 prod=47036 delta=336 expect_root=336 same_pose_prefix=False
+cent_outro_charge3.vian          v4 frames=42 out=47372 prod=47036 delta=336 expect_root=336 same_pose_prefix=False
+cent_powerattack1.vian           v4 frames=65 out=72120 prod=71600 delta=520 expect_root=520 same_pose_prefix=False
+cent_powerattack10.vian          v4 frames=74 out=81804 prod=81212 delta=592 expect_root=592 same_pose_prefix=False
+cent_powerattack1_forward.vian   v4 frames=48 out=53828 prod=53444 delta=384 expect_root=384 same_pose_prefix=False
+cent_powerattack2.vian           v4 frames=74 out=81804 prod=81212 delta=592 expect_root=592 same_pose_prefix=False
+cent_powerattack3.vian           v4 frames=66 out=73196 prod=72668 delta=528 expect_root=528 same_pose_prefix=False
+cent_powerattack4.vian           v4 frames=55 out=61360 prod=60920 delta=440 expect_root=440 same_pose_prefix=False
+cent_powerattack5.vian           v4 frames=66 out=73196 prod=72668 delta=528 expect_root=528 same_pose_prefix=False
+cent_powerattack6.vian           v4 frames=55 out=61360 prod=60920 delta=440 expect_root=440 same_pose_prefix=False
+cent_powerattack7.vian           v4 frames=72 out=79652 prod=79076 delta=576 expect_root=576 same_pose_prefix=False
+cent_powerattack8.vian           v4 frames=70 out=77500 prod=76940 delta=560 expect_root=560 same_pose_prefix=False
+cent_powerattack9.vian           v4 frames=78 out=86108 prod=85484 delta=624 expect_root=624 same_pose_prefix=False
+cent_powerattackloop1.vian       v3 frames=100 IDENTICAL to production prototype
+cent_powerattackoutro1.vian      v4 frames=42 out=47372 prod=47036 delta=336 expect_root=336 same_pose_prefix=False
+cent_sprintattack.vian           v4 frames=58 out=64588 prod=64124 delta=464 expect_root=464 same_pose_prefix=False

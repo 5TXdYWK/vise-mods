@@ -1,0 +1,22 @@
+katana_attack_left.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_power.vian: v3 frames=66 no root block, byte-identical to production: True
+katana_attack_power_forward.vian: v3 frames=52 no root block, byte-identical to production: True
+katana_attack_power_left.vian: v3 frames=72 no root block, byte-identical to production: True
+katana_attack_power_right.vian: v3 frames=72 no root block, byte-identical to production: True
+katana_attack_right.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_back_left.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_back_right.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_forward_left.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_left_left.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_left_right.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_right_left.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_run_right_right.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_attack_sprint.vian: v3 frames=62 no root block, byte-identical to production: True
+katana_kos_attack1.vian: v4 frames=66 root_floats=132 x_range=(+0.0000,+0.0000) y_total=0.760 y_samples=[0.000 0.000 0.690 0.760 0.760 0.760 0.760 0.760 0.760]
+katana_kos_attack2.vian: v4 frames=51 root_floats=102 x_range=(+0.0000,+0.0000) y_total=0.660 y_samples=[0.000 0.000 0.100 0.660 0.660 0.660 0.660 0.660 0.660]
+katana_kos_attack3.vian: v4 frames=54 root_floats=108 x_range=(+0.0000,+0.0000) y_total=0.780 y_samples=[0.000 0.030 0.530 0.770 0.780 0.780 0.780 0.780 0.780]
+katana_kos_power1.vian: v4 frames=53 root_floats=106 x_range=(+0.0000,+0.0000) y_total=1.470 y_samples=[0.000 0.000 0.140 1.010 1.030 1.080 1.180 1.310 1.440]
+katana_kos_power2.vian: v4 frames=51 root_floats=102 x_range=(+0.0000,+0.0000) y_total=2.650 y_samples=[0.000 0.180 0.500 0.790 1.040 1.310 1.770 2.300 2.630]
+katana_kos_power3.vian: v4 frames=56 root_floats=112 x_range=(+0.0000,+0.0000) y_total=1.060 y_samples=[0.000 0.000 0.090 0.580 0.950 1.060 1.060 1.060]
+katana_kos_power4.vian: v4 frames=46 root_floats=92 x_range=(+0.0000,+0.0000) y_total=1.130 y_samples=[0.000 0.200 0.530 0.840 1.080 1.130 1.130 1.130 1.130 1.130]
+katana_kos_power5.vian: v4 frames=54 root_floats=108 x_range=(+0.0000,+0.0000) y_total=0.450 y_samples=[0.000 0.000 0.180 0.450 0.450 0.450 0.450 0.450 0.450]

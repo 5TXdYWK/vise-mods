@@ -1,0 +1,1852 @@
+-- VI Katana: a standalone VISE sword weapon mode.
+--
+-- GTA VI registers weapons from data packed in its archives; there is no native
+-- call to add a new weapon. So the sword rides the game's own Machete spec
+-- (0xED6E6008): inventory, weapon wheel, combos, hit detection, damage, AI and
+-- drops all stay native. While that weapon is in hand this script wears the
+-- custom katana prop on SKEL_R_Hand and overrides the swing pose with the
+-- converted 2H katana attack clips (scripts/vi_katana/poses/*.vian) through its
+-- own plugins/vi-katana.asi. The stock Machete object is hidden only while the
+-- custom prop is actually attached.
+--
+-- This script does not use VI Emotes; the only VISE pieces it needs are the core
+-- runtime, vise-vfs (for the streamed prop) and optionally vise-menu for its page.
+--
+--   * Default: equips the Katana once (Machete slot) and follows every attack.
+--   * Menu: Insert > Extensions & Custom Menus > VI Katana.
+--   * Settings are kept in scripts/.data/vi_katana.json (vise.storage "vi_katana").
+--
+-- Pose plugin events: "vi_katana:pose" / "vi_katana:pose_status".
+
+local has_bridge, MenuBridge = pcall(require, "menu_bridge")
+if not has_bridge then
+    MenuBridge = nil
+end
+
+local TAG = "[VI Katana] "
+local STORAGE_KEY = "vi_katana"
+local CARRIER = 0xED6E6008 -- weaponspec_melee_machete_default: the native melee carrier
+local WALLET = 0x96F2DE61 -- PATHSET_PLAYER_CURRENCY bucket read/debited by VISE::_ADD_CASH
+local SHOP_PRICE = 50 -- catalog_price_sp CURRENCY_CASH price for the Machete carrier
+local SHOP_GRANT_TIMEOUT = 5.0 -- seconds for the async purchase grant to show as owned
+local ATTACK_CONTROL = 0x07CE1E61 -- GTA VI attack / melee control
+local SPAWN_KEY = "F4" -- spawns/enables the Katana (also a menu action)
+local MELEE_CONTROL = 0xB2F377E8 -- GTA VI alternate melee control
+local POWER_KEY = "F6" -- heavy/power key (hold while moving back to charge)
+local POWER_PAD = "Y" -- gamepad heavy/power button
+
+-- Moveset playback. Clips are authored at ~2 s; a clip is fitted to a typical
+-- native swing (DEFAULT_SWING) until the script measures the player's own swing,
+-- then to that measured duration. The upper cap keeps fast taps from stalling a
+-- 2H clip. BLEND_IN is the clip-to-clip crossfade the pose plugin applies when
+-- the next swing starts before the previous one has finished.
+local RATE_MIN = 0.25 -- pose plugin playback-rate clamp (vi-katana plugin.cpp play/rate)
+local MAX_RATE = 3.0
+local DEFAULT_SWING = 0.75
+local BLEND_IN = 0.14
+-- Fraction of an attack clip (of its effective start..end_at span) that is
+-- locked: presses before cancel_at are ignored (not queued), presses between
+-- cancel_at and end_at chain the next clip. Scales with the effective rate.
+local CANCEL_FRACTION = 0.70
+-- Debug attack slow-mo cycle, as a multiplier on the clip playback rate.
+local DEBUG_SLOW_STEPS = { 1.0, 0.5, 0.25 }
+
+-- Moveset kits. Each kit is self-contained: stable id (saved in settings), menu
+-- label/description, `clip_defs` and `attack_banks`. Clips live flat in
+-- scripts/vi_katana/poses/ and must have globally unique names across kits (the
+-- pose plugin loads a clip by name/event), so a new kit only adds its entry here
+-- plus its .vian files.
+--
+-- Attack clips tagged with the movement context each was authored for, inferred
+-- from the source 2hm_* names and root/footwork data (the set's walk*attack*
+-- files are byte-identical duplicates of its run* ones). `dur` is the pose time
+-- the .vian runs through ((frames - 1) / 30 fps: clips are one-shot and clamp on
+-- their last frame); the adaptive rate plays each clip across the measured
+-- native swing duration.
+--   kind "neutral": in-place slash / power, safe while stationary or slow
+--   kind "run":     directional run attack, only while moving `dir`
+--   kind "sprint":  forward sprint slash, only while sprinting forward
+--   kind "power":   directional finisher, only while moving `dir`
+--
+-- Context combo banks (cycled by combo step): stationary uses the neutral
+-- slashes and power every third hit; moving uses that direction's run pair and
+-- its power finisher every third hit (back has no power clip). Forward has only
+-- one non-sprint run clip, so it fills the two fast slots; sprinting swaps the
+-- first fast slot for the sprint clip.
+local KITS = {
+    {
+        id = "katana_2h",
+        label = "2H Katana",
+        description = "Converted 2H katana attacks: neutral slashes, directional run cuts and a sprint opener.",
+        clip_defs = {
+            attack_right = { clip = "katana_attack_right", dur = 61 / 30, kind = "neutral" },
+            attack_left = { clip = "katana_attack_left", dur = 61 / 30, kind = "neutral" },
+            power = { clip = "katana_attack_power", dur = 65 / 30, kind = "neutral" },
+            power_forward = { clip = "katana_attack_power_forward", dur = 51 / 30, kind = "power", dir = "forward" },
+            power_left = { clip = "katana_attack_power_left", dur = 71 / 30, kind = "power", dir = "left" },
+            power_right = { clip = "katana_attack_power_right", dur = 71 / 30, kind = "power", dir = "right" },
+            sprint = { clip = "katana_attack_sprint", dur = 61 / 30, kind = "sprint", dir = "forward" },
+            run_forward_left = { clip = "katana_attack_run_forward_left", dur = 61 / 30, kind = "run", dir = "forward" },
+            run_back_left = { clip = "katana_attack_run_back_left", dur = 61 / 30, kind = "run", dir = "back" },
+            run_back_right = { clip = "katana_attack_run_back_right", dur = 61 / 30, kind = "run", dir = "back" },
+            run_left_left = { clip = "katana_attack_run_left_left", dur = 61 / 30, kind = "run", dir = "left" },
+            run_left_right = { clip = "katana_attack_run_left_right", dur = 61 / 30, kind = "run", dir = "left" },
+            run_right_left = { clip = "katana_attack_run_right_left", dur = 61 / 30, kind = "run", dir = "right" },
+            run_right_right = { clip = "katana_attack_run_right_right", dur = 61 / 30, kind = "run", dir = "right" },
+        },
+        attack_banks = {
+            neutral = { "attack_right", "attack_left", "power" },
+            forward = { "run_forward_left", "run_forward_left", "power_forward" },
+            forward_sprint = { "sprint", "run_forward_left", "power_forward" },
+            back = { "run_back_left", "run_back_right" },
+            left = { "run_left_left", "run_left_right", "power_left" },
+            right = { "run_right_left", "run_right_right", "power_right" },
+        },
+        -- Dedicated heavy/power button (R / pad Y): direct directional heavy clip.
+        heavy_clips = {
+            neutral = "power",
+            forward = "power_forward",
+            left = "power_left",
+            right = "power_right",
+            back = "power", -- no authored back power clip; neutral slam fallback
+        },
+    },
+    {
+        id = "king_of_swords",
+        label = "King of Swords",
+        description = "MCO combo kit: 1-2-3 slashes, power1 opener, and power2-5 finishers routed by movement direction.",
+        rate_scale = 0.5, -- authored speed feels right at half of the adaptive-fit rate
+        -- Source MCO routing: attack1 -> attack2 -> attack3 -> attack1; power
+        -- finishers depend on the preceding normal (attack1 -> power5, attack2
+        -- -> power2, attack3 -> power3) and power4 is the universal power chain.
+        -- With one attack button the 4th combo slot picks a finisher by the
+        -- current movement direction; neutral uses power1 (the standalone
+        -- power opener). Back has no authored directional clip, so power5 is
+        -- mapped there for reachability.
+        clip_defs = {
+            attack1 = { clip = "katana_kos_attack1", dur = 65 / 30, kind = "neutral" },
+            attack2 = { clip = "katana_kos_attack2", dur = 50 / 30, kind = "neutral" },
+            attack3 = { clip = "katana_kos_attack3", dur = 53 / 30, kind = "neutral" },
+            power1 = { clip = "katana_kos_power1", dur = 52 / 30, kind = "neutral" },
+            power2 = { clip = "katana_kos_power2", dur = 50 / 30, kind = "power", dir = "forward" },
+            power3 = { clip = "katana_kos_power3", dur = 55 / 30, kind = "power", dir = "left" },
+            power4 = { clip = "katana_kos_power4", dur = 45 / 30, kind = "power", dir = "right" },
+            power5 = { clip = "katana_kos_power5", dur = 53 / 30, kind = "power", dir = "back" },
+        },
+        attack_banks = {
+            neutral = { "attack1", "attack2", "attack3", "power1" },
+            forward = { "attack1", "attack2", "attack3", "power2" },
+            forward_sprint = { "attack1", "attack2", "attack3", "power2" },
+            back = { "attack1", "attack2", "attack3", "power5" },
+            left = { "attack1", "attack2", "attack3", "power3" },
+            right = { "attack1", "attack2", "attack3", "power4" },
+        },
+        heavy_clips = {
+            neutral = "power1",
+            forward = "power2",
+            left = "power3",
+            right = "power4",
+            back = "power5",
+        },
+    },
+    {
+        id = "centurion_mco",
+        label = "For Honor - Centurion (MCO)",
+        description = "MCO chain moveset: normal and power combo graphs, directional slashes, sprint opener, and back-power charge attack. Power: R / pad Y.",
+        mode = "graph",
+        starts = { normal = "attack1", power = "powerattack1", sprint_forward = "MCO_SprintAttack" },
+        slots = {
+            MCO_PowerAttackLoop1 = "cent_powerattackloop1",
+            MCO_SprintAttack = "cent_sprintattack",
+            attack1 = "cent_attack1",
+            attack10 = "cent_attack10",
+            attack11 = "cent_attack11",
+            attack2 = "cent_attack2",
+            attack3 = "cent_attack3",
+            attack4 = "cent_attack4",
+            attack5 = "cent_attack5",
+            attack6 = "cent_attack6",
+            attack7 = "cent_attack7",
+            attack8 = "cent_attack8",
+            attack9 = "cent_attack9",
+            powerattack1 = "cent_powerattack1",
+            powerattack10 = "cent_powerattack10",
+            powerattack2 = "cent_powerattack2",
+            powerattack3 = "cent_powerattack3",
+            powerattack4 = "cent_powerattack4",
+            powerattack5 = "cent_powerattack5",
+            powerattack6 = "cent_powerattack6",
+            powerattack7 = "cent_powerattack7",
+            powerattack8 = "cent_powerattack8",
+            powerattack9 = "cent_powerattack9",
+            powerattackoutro1 = "cent_powerattackoutro1",
+        },
+        overrides = {
+            forward = {
+                powerattack1 = "cent_powerattack1_forward",
+            },
+            right = {
+                attack1 = "cent_attack_dir_right",
+                attack10 = "cent_attack_dir_right",
+                attack2 = "cent_attack_dir_right",
+                attack3 = "cent_attack_dir_right",
+                attack4 = "cent_attack_dir_right",
+                attack5 = "cent_attack_dir_right",
+                attack6 = "cent_attack_dir_right",
+                attack7 = "cent_attack_dir_right",
+                attack8 = "cent_attack_dir_right",
+                attack9 = "cent_attack_dir_right",
+            },
+            left = {
+                attack1 = "cent_attack_dir_left",
+                attack10 = "cent_attack_dir_left",
+                attack2 = "cent_attack_dir_left",
+                attack3 = "cent_attack_dir_left",
+                attack4 = "cent_attack_dir_left",
+                attack5 = "cent_attack_dir_left",
+                attack6 = "cent_attack_dir_left",
+                attack7 = "cent_attack_dir_left",
+                attack8 = "cent_attack_dir_left",
+                attack9 = "cent_attack_dir_left",
+            },
+            back = {
+                attack1 = "cent_attack_dir_back",
+                attack10 = "cent_attack_dir_back",
+                attack2 = "cent_attack_dir_back",
+                attack3 = "cent_attack_dir_back",
+                attack4 = "cent_attack_dir_back",
+                attack5 = "cent_attack_dir_back",
+                attack6 = "cent_attack_dir_back",
+                attack7 = "cent_attack_dir_back",
+                attack8 = "cent_attack_dir_back",
+                attack9 = "cent_attack_dir_back",
+                powerattack1 = "cent_chargeintro",
+            },
+            charge_stage_1 = {
+                powerattackoutro1 = "cent_outro_charge1",
+            },
+            charge_stage_2 = {
+                powerattackoutro1 = "cent_outro_charge2",
+            },
+            charge_stage_3 = {
+                powerattackoutro1 = "cent_outro_charge3",
+                powerattackoutro4 = "cent_outro_charge3",
+            },
+        },
+        clips = {
+            cent_attack1 = { clip = "cent_attack1", dur = 60 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.3, close = 0.5 } },
+            cent_attack10 = { clip = "cent_attack10", dur = 55 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.2727, close = 0.4546 } },
+            cent_attack11 = { clip = "cent_attack11", dur = 60 / 30, kind = "normal", next = { normal = "attack3", power = "powerattack3" }, window = { open = 0.35, close = 0.5667 } },
+            cent_attack2 = { clip = "cent_attack2", dur = 60 / 30, kind = "normal", next = { normal = "attack3", power = "powerattack3" }, window = { open = 0.35, close = 0.5667 } },
+            cent_attack3 = { clip = "cent_attack3", dur = 55 / 30, kind = "normal", next = { normal = "attack4", power = "powerattack4" }, window = { open = 0.3455, close = 0.5818 } },
+            cent_attack4 = { clip = "cent_attack4", dur = 60 / 30, kind = "normal", next = { normal = "attack5", power = "powerattack3" }, window = { open = 0.35, close = 0.5667 } },
+            cent_attack5 = { clip = "cent_attack5", dur = 60 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.3, close = 0.5 } },
+            cent_attack6 = { clip = "cent_attack6", dur = 60 / 30, kind = "normal", next = { normal = "attack5", power = "powerattack3" }, window = { open = 0.35, close = 0.5667 } },
+            cent_attack7 = { clip = "cent_attack7", dur = 69 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.3913, close = 0.5652 } },
+            cent_attack8 = { clip = "cent_attack8", dur = 69 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.3913, close = 0.5652 } },
+            cent_attack9 = { clip = "cent_attack9", dur = 55 / 30, kind = "normal", next = { normal = "attack2", power = "powerattack2" }, window = { open = 0.3273, close = 0.5455 } },
+            cent_attack_dir_back = { clip = "cent_attack_dir_back", dur = 79 / 30, kind = "directional_normal", next = { normal = "attack4", power = "powerattack4" }, window = { open = 0.4684, close = 0.6582 } },
+            cent_attack_dir_left = { clip = "cent_attack_dir_left", dur = 60 / 30, kind = "directional_normal", next = { normal = "attack1", power = "powerattack6" }, window = { open = 0.5333, close = 0.7167 } },
+            cent_attack_dir_right = { clip = "cent_attack_dir_right", dur = 60 / 30, kind = "directional_normal", next = { normal = "attack1", power = "powerattack6" }, window = { open = 0.5333, close = 0.6333 } },
+            cent_chargeintro = { clip = "cent_chargeintro", dur = 12 / 30, kind = "charge_intro", charged_attack = true },
+            cent_outro_charge1 = { clip = "cent_outro_charge1", dur = 41 / 30, kind = "charge_outro" },
+            cent_outro_charge2 = { clip = "cent_outro_charge2", dur = 41 / 30, kind = "charge_outro" },
+            cent_outro_charge3 = { clip = "cent_outro_charge3", dur = 41 / 30, kind = "charge_outro" },
+            cent_powerattack1 = { clip = "cent_powerattack1", dur = 64 / 30, kind = "power", next = { normal = "attack10", power = "powerattack7" }, window = { open = 0.3125, close = 0.3906 } },
+            cent_powerattack10 = { clip = "cent_powerattack10", dur = 73 / 30, kind = "power", next = { normal = "attack7", power = "powerattack9" }, window = { open = 0.548, close = 0.6438 } },
+            cent_powerattack1_forward = { clip = "cent_powerattack1_forward", dur = 47 / 30, kind = "power", next = { normal = "attack6", power = "powerattack1" }, window = { open = 0.6808, close = 0.8936 } },
+            cent_powerattack2 = { clip = "cent_powerattack2", dur = 73 / 30, kind = "power", next = { normal = "attack7", power = "powerattack9" }, window = { open = 0.548, close = 0.6438 } },
+            cent_powerattack3 = { clip = "cent_powerattack3", dur = 65 / 30, kind = "power", next = { normal = "attack8", power = "powerattack10" }, window = { open = 0.3846, close = 0.4615 } },
+            cent_powerattack4 = { clip = "cent_powerattack4", dur = 54 / 30, kind = "power", next = { normal = "attack9", power = "powerattack5" }, window = { open = 0.463, close = 0.5185 } },
+            cent_powerattack5 = { clip = "cent_powerattack5", dur = 65 / 30, kind = "power", next = { normal = "attack8", power = "powerattack10" }, window = { open = 0.3846, close = 0.4615 } },
+            cent_powerattack6 = { clip = "cent_powerattack6", dur = 54 / 30, kind = "power", next = { normal = "attack9", power = "powerattack5" }, window = { open = 0.463, close = 0.5185 } },
+            cent_powerattack7 = { clip = "cent_powerattack7", dur = 71 / 30, kind = "power", next = { normal = "attack2", power = "powerattack8" }, window = { open = 0.3521, close = 0.5634 } },
+            cent_powerattack8 = { clip = "cent_powerattack8", dur = 69 / 30, kind = "power", next = { normal = "attack3", power = "powerattack7" }, window = { open = 0.3261, close = 0.5072 } },
+            cent_powerattack9 = { clip = "cent_powerattack9", dur = 77 / 30, kind = "power", next = { normal = "attack7", power = "powerattack9" }, window = { open = 0.5065, close = 0.6364 } },
+            cent_powerattackloop1 = { clip = "cent_powerattackloop1", dur = 100 / 30, kind = "charge_loop", loop = true },
+            cent_powerattackoutro1 = { clip = "cent_powerattackoutro1", dur = 41 / 30, kind = "charge_outro" },
+            cent_sprintattack = { clip = "cent_sprintattack", dur = 57 / 30, kind = "sprint", next = { normal = "attack6", power = "powerattack2" }, window = { open = 0.5965, close = 0.7018 } },
+        },
+        charge = {
+            intro = "cent_chargeintro",
+            loop = "cent_powerattackloop1",
+            outro_slot = "powerattackoutro1",
+            outro = "cent_powerattackoutro1",
+            stage_attack_seconds = { 1.233333, 2.766666, 4.299999 },
+            stage_outros = { ["1"] = "cent_outro_charge1", ["2"] = "cent_outro_charge2", ["3"] = "cent_outro_charge3" },
+        },
+    },
+}
+
+local KIT_BY_ID = {}
+for _, k in ipairs(KITS) do
+    KIT_BY_ID[k.id] = k
+end
+local DEFAULT_KIT = KITS[1].id
+
+-- Horizontal speed (m/s) above which the directional clips may open. GTA
+-- walking is ~1.5 m/s, so this ignores idle drift and slow nudges while a walk
+-- or run selects its directional attack.
+local MOVE_MIN = 1.0
+
+-- Hand attachment. Bone-local metres and degrees for ATTACH_ENTITY_TO_ENTITY,
+-- tuned in game; the sword's grip sits at the prop model origin (+Y blade).
+local HAND_BONE = "SKEL_R_Hand"
+local HAND_POS = { 0.0, 0.0, 0.0 }
+local HAND_ROT = { 0.0, 0.0, 0.0 }
+-- Streamed prop model name. VISE's add-on .ztyp MapTypes request fails on VODKA
+-- 0.7.1, so the prop is built as a replacement for this stock donor model
+-- (mods/stream/prop_am_camera_action_01a.zdr): every action camera becomes the
+-- katana, and the stock model name is always valid for VISE::_CREATE_OBJECT.
+local PROP_MODELS = { "prop_am_camera_action_01a" }
+
+local DEFAULTS = {
+    enabled = true,
+    auto_grant = true,
+    granted = false, -- a Katana was granted once already
+    purchased = false, -- a Katana was bought from the scripted shop
+    show_hud = true,
+    adaptive_rate = true,
+    attack_rate = 1.0,
+    combo_gap = 0.85,
+    debug_overlay = false, -- draw the animation debug readout and log each clip start
+    debug_slow = 1.0, -- debug slow-mo multiplier on the attack playback rate
+    moveset_kit = DEFAULT_KIT,
+}
+
+local settings = {}
+for k, v in pairs(DEFAULTS) do
+    settings[k] = v
+end
+do
+    local ok, saved = pcall(vise.storage.get, STORAGE_KEY)
+    if ok and type(saved) == "table" then
+        for k, v in pairs(saved) do
+            if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
+                settings[k] = v
+            end
+        end
+    end
+end
+if type(settings.moveset_kit) ~= "string" or not KIT_BY_ID[settings.moveset_kit] then
+    settings.moveset_kit = DEFAULT_KIT
+end
+local active_kit = KIT_BY_ID[settings.moveset_kit]
+
+local function save_settings()
+    pcall(vise.storage.set, STORAGE_KEY, settings)
+end
+
+local function clamp(v: number, lo: number, hi: number): number
+    return math.max(lo, math.min(hi, v))
+end
+
+-- Debug tooling --------------------------------------------------------------
+-- Self-contained helpers so this block can be lifted into a reusable VISE
+-- weapon/animation library. `debug_slow` multiplies the attack playback rate.
+
+local function debug_slow_valid(v: any): number
+    if type(v) == "number" then
+        for _, step in ipairs(DEBUG_SLOW_STEPS) do
+            if math.abs(v - step) < 1e-6 then
+                return step
+            end
+        end
+    end
+    return 1.0
+end
+
+local function debug_slow_next(cur: number): number
+    cur = debug_slow_valid(cur)
+    for i, step in ipairs(DEBUG_SLOW_STEPS) do
+        if step == cur then
+            return DEBUG_SLOW_STEPS[(i % #DEBUG_SLOW_STEPS) + 1]
+        end
+    end
+    return 1.0
+end
+
+local function debug_slow_label(slow: number): string
+    slow = debug_slow_valid(slow)
+    if slow == 1.0 then
+        return "1x (normal)"
+    end
+    return string.format("%gx", slow)
+end
+
+-- Per-kit speed multiplier: the KOS clips look right at 0.5x of the adaptive
+-- fit. Absent/invalid values mean 1.0.
+local function kit_rate_scale(scale: any): number
+    if type(scale) == "number" and scale > 0 and scale == scale and scale < math.huge then
+        return scale
+    end
+    return 1.0
+end
+
+-- Effective pose rate: base rate * slow-mo * kit speed, kept inside the
+-- plugin's 0.25..3.0 clamp so the rate sent to the plugin and the auto-finish
+-- time agree.
+local function effective_rate(base: number, slow: number, scale: any): number
+    return clamp(base * debug_slow_valid(slow) * kit_rate_scale(scale), RATE_MIN, MAX_RATE)
+end
+
+-- Debug HUD text: (title, detail). `a` is the active attack record or nil.
+local function debug_attack_readout(a: any, now: number, slow: number, kit_label: string): (string, string)
+    if not a then
+        return "ANIM IDLE", "no clip · slow " .. debug_slow_label(slow) .. " · " .. kit_label
+    end
+    local total = a.dur / a.rate
+    local elapsed = clamp(now - a.start, 0.0, total)
+    local phase: string
+    if a.kind == "charge_intro" or a.kind == "charge_outro" then
+        phase = "CHARGE"
+    elseif a.kind == "charge_loop" then
+        phase = "CHARGE " .. tostring(a.charge_stage or 1)
+    elseif a.open_at then
+        if now < a.open_at then
+            phase = "LOCKED"
+        elseif now <= (a.close_at or math.huge) then
+            phase = "OPEN"
+        else
+            phase = "RECOVERY"
+        end
+    else
+        phase = if now < (a.cancel_at or a.end_at or total) then "LOCKED" else "OPEN"
+    end
+    return "ANIM " .. a.clip, string.format(
+        "COMBO %d · %.2f/%.2fs · %.3fx · slow %s · %s · %s",
+        a.step + 1,
+        elapsed,
+        total,
+        a.rate,
+        debug_slow_label(slow),
+        kit_label,
+        phase
+    )
+end
+
+settings.debug_slow = debug_slow_valid(settings.debug_slow)
+
+local function call(name: string, sig: string, ...)
+    local ok, a, b, c = pcall(vise.native.call, name, sig, ...)
+    if not ok then
+        return false, nil, nil, nil
+    end
+    return true, a, b, c
+end
+
+-- Movement context -----------------------------------------------------------
+
+type Motion = { moving: boolean, dir: string?, sprint: boolean, speed: number }
+
+local function finite_number(v: any): boolean
+    return type(v) == "number" and v == v and math.abs(v) < math.huge
+end
+
+-- Classify horizontal motion relative to the ped's facing. Any failed/invalid
+-- native read or zero forward vector falls back to stationary, so run and
+-- sprint clips never open on bad data.
+local function read_motion(ped: string): Motion
+    local still: Motion = { moving = false, dir = nil, sprint = false, speed = 0.0 }
+    local oks, vx, vy = call("ENTITY::GET_ENTITY_SPEED_VECTOR", "h,b->v3", ped, false)
+    if not oks or not finite_number(vx) or not finite_number(vy) then
+        return still
+    end
+    local speed = math.sqrt(vx * vx + vy * vy)
+    if not finite_number(speed) then
+        return still
+    end
+    if speed < MOVE_MIN then
+        still.speed = speed
+        return still
+    end
+    local okf, fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not okf or not finite_number(fx) or not finite_number(fy) then
+        return still
+    end
+    local fl = math.sqrt(fx * fx + fy * fy)
+    if not finite_number(fl) or fl < 0.5 then
+        return still
+    end
+    fx = fx / fl
+    fy = fy / fl
+    -- right = forward turned -90 deg (facing +Y -> right is +X)
+    local fwd_v = vx * fx + vy * fy
+    local right_v = vx * fy - vy * fx
+    local dir: string
+    if math.abs(fwd_v) >= math.abs(right_v) then -- ties go to the forward/back axis
+        dir = if fwd_v >= 0 then "forward" else "back"
+    else
+        dir = if right_v >= 0 then "right" else "left"
+    end
+    local sprint = false
+    if dir == "forward" then
+        local oksp, r = call("TASK::IS_PED_SPRINTING", "h->b", ped)
+        sprint = oksp and r == true
+    end
+    return { moving = true, dir = dir, sprint = sprint, speed = speed }
+end
+
+local function pick_attack_key(step: number, m: Motion, banks: any): string
+    local key = "neutral"
+    if m.moving and m.dir then
+        key = if m.dir == "forward" and m.sprint then "forward_sprint" else m.dir
+    end
+    local bank = banks[key] or banks.neutral
+    return bank[(step % #bank) + 1]
+end
+
+-- Heavy/power press for bank kits: pick the directional heavy clip directly.
+local function pick_heavy_clip(m: Motion, kit: any): string?
+    local map = kit.heavy_clips
+    if not map then
+        return nil
+    end
+    local key = "neutral"
+    if m.moving and m.dir then
+        key = m.dir
+    end
+    return map[key] or map.neutral
+end
+
+-- Graph-mode kits (MCO chain movesets) ----------------------------------------
+
+local function graph_is_charge(kind: any): boolean
+    return kind == "charge_intro" or kind == "charge_loop" or kind == "charge_outro"
+end
+
+local function graph_context(m: Motion): string
+    if m.moving and m.dir then
+        return m.dir
+    end
+    return "neutral"
+end
+
+-- Resolve a slot request under the current movement context (and optional
+-- charge outro stage), mirroring the source pack's OAR override priority.
+local function graph_resolve(kit: any, slot: string?, ctx: string, stage: number?): string?
+    if not slot then
+        return nil
+    end
+    local clip = nil
+    if type(stage) == "number" and stage >= 1 and kit.overrides then
+        local ov = kit.overrides["charge_stage_" .. tostring(stage)]
+        if ov then
+            clip = ov[slot]
+        end
+    end
+    if not clip and ctx ~= "neutral" and kit.overrides then
+        local ov = kit.overrides[ctx]
+        if ov then
+            clip = ov[slot]
+        end
+    end
+    if not clip and kit.slots then
+        clip = kit.slots[slot]
+    end
+    return clip
+end
+
+local function graph_charge_stage(kit: any, held: number): number
+    local times = kit.charge and kit.charge.stage_attack_seconds or {}
+    local stage = 0
+    for i, t in ipairs(times) do
+        if held >= t then
+            stage = i
+        end
+    end
+    return stage
+end
+
+local function graph_outro_clip(kit: any, stage: number): string?
+    local map = kit.charge and kit.charge.stage_outros or {}
+    local entry = map[tostring(stage)]
+    if type(entry) == "table" then
+        return entry.clip
+    end
+    if type(entry) == "string" then
+        return entry
+    end
+    return kit.charge and kit.charge.outro or nil
+end
+
+local function hex_handle(h: string): string
+    return (string.gsub(h, ".", function(c)
+        return string.format("%02x", string.byte(c))
+    end))
+end
+
+local function exists(h: string?): boolean
+    if type(h) ~= "string" or #h ~= 16 then
+        return false
+    end
+    local ok, r = call("ENTITY::DOES_ENTITY_EXIST", "h->b", h)
+    return ok and r == true
+end
+
+local function player_ped(): string?
+    local ok, h = call("PLAYER::PLAYER_PED_ID", "->h")
+    if ok and type(h) == "string" and #h == 16 then
+        return h
+    end
+    return nil
+end
+
+-- Poses ----------------------------------------------------------------------
+
+local POSE_EVENT = "vi_katana:pose"
+local POSE_STATUS = "vi_katana:pose_status"
+
+local pose = {
+    ready = false,
+    hello_t = 0.0,
+    hellos = 0,
+}
+
+local function pose_play(ped: string, clip: string, opts: { [string]: string }?)
+    local msg = { cmd = "play", clip = clip, ped = hex_handle(ped) }
+    if opts then
+        for k, v in pairs(opts) do
+            msg[k] = v
+        end
+    end
+    pcall(vise.events.emit, POSE_EVENT, msg)
+end
+
+local function pose_stop(ped: string)
+    pcall(vise.events.emit, POSE_EVENT, { cmd = "stop", ped = hex_handle(ped) })
+end
+
+vise.events.on(POSE_STATUS, function(msg: any)
+    if type(msg) ~= "table" then
+        return
+    end
+    if msg.cmd == "ready" and not pose.ready then
+        pose.ready = true
+        vise.log(TAG .. "pose plugin ready (vi-katana " .. tostring(msg.version or "?") .. ")")
+    elseif msg.cmd == "prepared" and msg.ok == "0" and type(msg.clip) == "string" then
+        vise.log(TAG .. "pose clip rejected: " .. msg.clip .. " (" .. tostring(msg.reason or "unknown") .. ")")
+    end
+end)
+
+-- Weapon ---------------------------------------------------------------------
+
+local function carrier_owned(ped: string): boolean
+    local ok, r = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+    return ok and r == true
+end
+
+local function current_weapon(ped: string): number?
+    local ok, w = call("WEAPON::GET_SELECTED_PED_WEAPON", "h->u32", ped)
+    if ok and type(w) == "number" then
+        return w
+    end
+    return nil
+end
+
+local function grant_carrier(ped: string): boolean
+    local ok, accepted = call("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32->i32", ped, CARRIER, 1)
+    return ok and accepted ~= 0 and accepted ~= false
+end
+
+-- Melee trigger. The verified native is tried first; on GTA VI 1.0.2.1 it can
+-- stay false during ordinary swings, so the game's attack/melee controls are
+-- OR-ed in as well. Returns (active, diagnostic text).
+local function control_down(hash: number): boolean
+    local ok, down = pcall(vise.native.call, "PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, hash)
+    return ok and down == true
+end
+
+local function melee_active(ped: string): (boolean, string)
+    local native = false
+    local ok, r = pcall(vise.native.call, "PED::IS_PED_PERFORMING_MELEE_ACTION", "h,i32,u32->b", ped, 0, 0)
+    if ok and r == true then
+        native = true
+    end
+    local ctrl_attack = control_down(ATTACK_CONTROL)
+    local ctrl_melee = control_down(MELEE_CONTROL)
+    local diag = string.format("native=%s attack=%s melee=%s", tostring(native), tostring(ctrl_attack), tostring(ctrl_melee))
+    return native or ctrl_attack or ctrl_melee, diag
+end
+
+-- Dedicated power/finisher input for graph kits: keyboard R or gamepad Y.
+-- Kept separate from the normal attack trigger so every authored normal/power
+-- edge is selectable; holding it through a back-context power start charges.
+local function power_is_down(): boolean
+    if vise.input then
+        if vise.input.is_key_down then
+            local ok, down = pcall(vise.input.is_key_down, POWER_KEY)
+            if ok and down == true then
+                return true
+            end
+        end
+        if vise.input.is_down then
+            local ok, down = pcall(vise.input.is_down, POWER_KEY)
+            if ok and down == true then
+                return true
+            end
+        end
+        if vise.input.pad_is_down then
+            local ok, down = pcall(vise.input.pad_is_down, POWER_PAD)
+            if ok and down == true then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Default game actions bound to the gamepad heavy button (Y/standard layout).
+-- While the Katana is active on foot these are disabled every tick so pressing Y
+-- is consumed by the heavy/power attack and cannot also enter/switch/interact.
+local SUPPRESSED_POWER_ACTIONS = {
+    vise.joaat("INPUT_ENTER"),
+    vise.joaat("INPUT_SWITCH_CAMERA"),
+    vise.joaat("INPUT_CONTEXT_Y"),
+    vise.joaat("INPUT_IGNITE"),
+}
+
+local function suppress_power_defaults()
+    for _, action in ipairs(SUPPRESSED_POWER_ACTIONS) do
+        call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, action, true)
+    end
+end
+
+-- Prop -----------------------------------------------------------------------
+
+local prop = {
+    obj = nil,       -- attached custom prop handle
+    pending = nil,   -- { x, y, z, h, at }
+    attach_ok = false, -- the game confirmed ATTACH_ENTITY_TO_ENTITY on a later tick
+    pin_at = 0.0,
+    pin_tries = 0,
+    retry_at = 0.0,
+    noise = {},      -- model hashes already reported missing
+    orphans = {},    -- unanswered requests: { x, y, z, h, at }
+    dead = {},       -- objects DELETE_OBJECT did not remove yet: { h, tries }
+    next_sweep = 0.0,
+    attached_once = false,
+}
+
+local function valid_model()
+    for _, name in ipairs(PROP_MODELS) do
+        local h = vise.mm3_64(name)
+        local ok, valid = call("STREAMING::IS_MODEL_VALID", "u64->b", h)
+        if ok and valid == true then
+            return name, h
+        end
+    end
+    return nil, nil
+end
+
+local function find_object(x: number, y: number, z: number, h: string): string?
+    for _, mission in ipairs({ false, true }) do
+        local ok, obj = call("OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h", x, y, z, 0.45, h, 0, mission)
+        if ok and type(obj) == "string" and #obj == 16 and exists(obj) then
+            local okm, model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", obj)
+            -- Compare the low 32 bits: the offline fake game can only encode u64
+            -- through a double; proximity + liveness + this suffix is unambiguous.
+            if okm and type(model) == "string" and string.sub(string.upper(model), -8) == string.sub(string.upper(h), -8) then
+                return obj
+            end
+        end
+    end
+    return nil
+end
+
+local function delete_object(h: string)
+    if not exists(h) then
+        prop.dead[h] = nil
+        return
+    end
+    call("ENTITY::DETACH_ENTITY", "h,b,b->", h, false, false)
+    call("OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(h))
+    if exists(h) then
+        local n = (prop.dead[h] and prop.dead[h].tries or 0) + 1
+        prop.dead[h] = { h = h, tries = n }
+    else
+        prop.dead[h] = nil
+    end
+end
+
+local function request_prop(ped: string, clock: number)
+    local _, h = valid_model()
+    if not h then
+        local key = PROP_MODELS[1] or "prop"
+        if not prop.noise[key] then
+            prop.noise[key] = true
+            vise.log(TAG .. "prop model '" .. key .. "' is not streamed yet; stock weapon stays visible")
+        end
+        prop.retry_at = clock + 1.0
+        return
+    end
+    local okc, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    if not okc or type(x) ~= "number" then
+        prop.retry_at = clock + 0.25
+        return
+    end
+    call("STREAMING::REQUEST_MODEL", "u64->", h)
+    local sx, sy, sz = x, y, (z :: number) + 0.25
+    local ok, accepted = call("VISE::_CREATE_OBJECT", "u64,v3,b->i32", h, sx, sy, sz, false)
+    if not ok or accepted == 0 or accepted == false then
+        prop.retry_at = clock + 0.5
+        return
+    end
+    prop.pending = { x = sx, y = sy, z = sz, h = h, at = clock }
+end
+
+-- Pin the prop to the hand bone. GTA reports the attachment asynchronously, so
+-- this only submits the pin; tick_prop checks IS_ENTITY_ATTACHED_TO_ENTITY once
+-- it has settled (about 0.10 s later) before the stock weapon is hidden.
+local function attach_prop(ped: string, obj: string, clock: number): boolean
+    local okb, bone = call("PED::GET_PED_BONE_INDEX", "h,u32->i32", ped, vise.joaat(HAND_BONE))
+    if not okb or type(bone) ~= "number" or bone < 0 then
+        prop.retry_at = clock + 0.25
+        return false
+    end
+    call("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", obj, false, false, false)
+    local ok = call(
+        "ENTITY::ATTACH_ENTITY_TO_ENTITY",
+        "h,h,i32,v3,v3,b,b,b,b,i32->",
+        obj,
+        ped,
+        bone,
+        HAND_POS[1],
+        HAND_POS[2],
+        HAND_POS[3],
+        math.rad(HAND_ROT[1]),
+        math.rad(HAND_ROT[2]),
+        math.rad(HAND_ROT[3]),
+        false,
+        false,
+        false,
+        false,
+        2
+    )
+    if ok then
+        prop.pin_at = clock
+        prop.pin_tries += 1
+    end
+    return ok
+end
+
+-- `want` true: keep a prop attached to the player's hand. false: remove it and
+-- keep track of any spawn still in flight so it is deleted when it arrives.
+local function tick_prop(ped: string, want: boolean, clock: number): boolean
+    if not want then
+        if prop.pending then
+            table.insert(prop.orphans, prop.pending)
+            prop.pending = nil
+        end
+        if prop.obj then
+            delete_object(prop.obj)
+            prop.obj = nil
+        end
+        prop.attach_ok = false
+        prop.retry_at = clock + 0.25
+        return false
+    end
+
+    if prop.obj then
+        if not exists(prop.obj) then
+            prop.obj = nil
+            prop.attach_ok = false
+            prop.retry_at = clock + 0.25
+        elseif not prop.attach_ok then
+            if clock - prop.pin_at >= 0.10 then
+                local oka, attached = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", prop.obj, ped)
+                if oka and attached == true then
+                    prop.attach_ok = true
+                    prop.pin_tries = 0
+                    if not prop.attached_once then
+                        prop.attached_once = true
+                        vise.log(TAG .. "katana prop attached to " .. HAND_BONE)
+                    end
+                elseif prop.pin_tries >= 3 then
+                    delete_object(prop.obj)
+                    prop.obj = nil
+                    prop.retry_at = clock + 0.5
+                else
+                    attach_prop(ped, prop.obj, clock)
+                end
+            end
+            return prop.attach_ok
+        else
+            return true
+        end
+    end
+
+    if prop.pending then
+        local p = prop.pending
+        local found = find_object(p.x, p.y, p.z, p.h)
+        if found then
+            prop.pin_tries = 0
+            if attach_prop(ped, found, clock) then
+                prop.obj = found
+                prop.attach_ok = false
+                prop.pending = nil
+                return false -- confirmed on a later tick before hiding the stock weapon
+            end
+            if clock - p.at > 1.5 then
+                delete_object(found)
+                table.insert(prop.orphans, p)
+                prop.pending = nil
+                prop.retry_at = clock + 0.5
+            end
+        elseif clock - p.at > 3.5 then
+            table.insert(prop.orphans, p)
+            prop.pending = nil
+            prop.retry_at = clock + 0.5
+        end
+        return false
+    end
+
+    if clock >= prop.retry_at then
+        request_prop(ped, clock)
+    end
+    return false
+end
+
+local function sweep_props(clock: number)
+    if clock < prop.next_sweep then
+        return
+    end
+    prop.next_sweep = clock + 0.35
+    for i = #prop.orphans, 1, -1 do
+        local p = prop.orphans[i]
+        if clock - p.at > 30.0 then
+            table.remove(prop.orphans, i)
+        else
+            local late = find_object(p.x, p.y, p.z, p.h)
+            if late then
+                delete_object(late)
+                table.remove(prop.orphans, i)
+            end
+        end
+    end
+    for h, d in pairs(prop.dead) do
+        if d.tries >= 6 or not exists(h) then
+            prop.dead[h] = nil
+        else
+            call("ENTITY::DETACH_ENTITY", "h,b,b->", h, false, false)
+            call("OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(h))
+            if exists(h) then
+                d.tries += 1
+            else
+                prop.dead[h] = nil
+            end
+        end
+    end
+end
+
+-- State ----------------------------------------------------------------------
+
+local S = {
+    clock = 0.0,
+    ped = nil :: string?,
+    active = false,      -- carrier in hand, on foot, alive
+    weapon_hidden = false,
+    hidden_on = nil :: string?,
+    next_hide_t = 0.0,
+    pose_owned = false,  -- the pose plugin's current clip is our attack
+    melee_was = false,
+    power_was = false,   -- graph-kit power input previous state
+    attack = nil,        -- { clip, step, start, rate, dur, end_at, released }
+    combo_step = 0,
+    last_attack_end = -99.0,
+    measured = {},       -- [clip] = measured native swing duration (s)
+    grant_next = 0.0,
+    grant_tries = 0,
+    grant_now = false,
+    shop_request = false, -- purchase asked from the menu/event hook, handled next tick
+    shop_pending = false, -- purchase grant requested, waiting for ownership
+    shop_pending_until = 0.0,
+    shop_owned = false,   -- cached carrier ownership for the shop menu label
+    shop_checked = false, -- first-tick ownership probe done
+    toast = "",
+    toast_t = 0.0,
+    logged_attack = false,
+}
+
+local function hide_stock_weapon(ped: string, hide: boolean, clock: number)
+    if hide then
+        if S.weapon_hidden and S.hidden_on == ped and clock < S.next_hide_t then
+            return
+        end
+        local ok = call("WEAPON::_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY", "h,i32,b->", ped, 0, false)
+        if ok then
+            S.weapon_hidden = true
+            S.hidden_on = ped
+            S.next_hide_t = clock + 0.5
+        end
+    else
+        if not S.weapon_hidden then
+            return
+        end
+        local target = S.hidden_on or ped
+        if type(target) == "string" and exists(target) then
+            call("WEAPON::_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY", "h,i32,b->", target, 0, true)
+        end
+        S.weapon_hidden = false
+        S.hidden_on = nil
+        S.next_hide_t = 0.0
+    end
+end
+
+local function stop_attack_pose(ped: string)
+    if S.pose_owned then
+        pose_stop(ped)
+    end
+    S.pose_owned = false
+end
+
+local function reset_attack_state()
+    S.attack = nil
+    S.pose_owned = false
+    S.melee_was = false
+    S.power_was = false
+    S.combo_step = 0
+    S.last_attack_end = -99.0
+end
+
+local function cleanup(ped: string?, stop_pose: boolean)
+    if ped then
+        if stop_pose then
+            stop_attack_pose(ped)
+        end
+        hide_stock_weapon(ped, false, S.clock)
+        tick_prop(ped, false, S.clock)
+    end
+    reset_attack_state()
+    S.active = false
+end
+
+-- Play a graph-mode clip and arm its MCO combo window. `trigger` records the
+-- input that owns the swing (normal/power) for release timing.
+local function graph_play(ped: string, clip_id: string, step: number, trigger: string?): boolean
+    local def = active_kit.clips and active_kit.clips[clip_id]
+    if not def then
+        return false
+    end
+    local charge = graph_is_charge(def.kind)
+    local base_rate = clamp(settings.attack_rate, RATE_MIN, MAX_RATE)
+    if settings.adaptive_rate and not charge then
+        local measured = S.measured[def.clip]
+        local swing = DEFAULT_SWING
+        if type(measured) == "number" and measured > 0.15 and measured <= 3.0 then
+            swing = measured
+        end
+        if def.dur > 0.1 then
+            base_rate = clamp(def.dur / swing, RATE_MIN, MAX_RATE)
+        end
+    end
+    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale)
+    local rate_text = string.format("%.3f", rate)
+    rate = tonumber(rate_text) or rate
+    pose_play(ped, def.clip, {
+        blend = string.format("%.3f", BLEND_IN),
+        rate = rate_text,
+    })
+    local duration = def.dur / rate
+    local open_at = if def.window then S.clock + def.window.open * duration else nil
+    local close_at = if def.window then S.clock + def.window.close * duration else nil
+    S.attack = {
+        clip = def.clip,
+        def = def,
+        kind = def.kind,
+        trigger = trigger or "normal",
+        step = step,
+        start = S.clock,
+        rate = rate,
+        dur = def.dur,
+        open_at = open_at,
+        close_at = close_at,
+        cancel_at = open_at,
+        end_at = if def.loop then math.huge else S.clock + duration,
+        released = false,
+    }
+    S.pose_owned = true
+    if settings.debug_overlay then
+        vise.log(TAG .. string.format(
+            "anim %s step=%d rate=%.3fx slow=%s kit=%s",
+            def.clip,
+            step + 1,
+            rate,
+            debug_slow_label(settings.debug_slow),
+            active_kit.label
+        ))
+    end
+    if not S.logged_attack then
+        S.logged_attack = true
+        vise.log(TAG .. "sword moveset active: " .. def.clip .. " (" .. tostring(S.trigger_diag or "") .. ")")
+    end
+    return true
+end
+
+-- Charge intro auto-advances to the loop while power is held (or stage-0 outro
+-- if already released); the loop runs while held and picks the charge-stage
+-- outro on release. Charge clips play at authored speed (no adaptive fit).
+local function tick_graph_charge(ped: string, pdown: boolean)
+    local a = S.attack
+    if not a or active_kit.mode ~= "graph" then
+        return
+    end
+    if a.kind == "charge_intro" and S.clock >= a.end_at then
+        local next_clip = if pdown then active_kit.charge and active_kit.charge.loop else graph_outro_clip(active_kit, 0)
+        if next_clip then
+            graph_play(ped, next_clip, a.step, "power")
+        end
+    elseif a.kind == "charge_loop" then
+        local held = math.max(0.0, (S.clock - a.start) * a.rate)
+        local stage = graph_charge_stage(active_kit, held)
+        a.charge_stage = stage
+        if not pdown then
+            local outro = graph_outro_clip(active_kit, stage)
+            if outro then
+                graph_play(ped, outro, a.step, "power")
+            end
+        end
+    end
+end
+
+local function start_attack(ped: string, edge: string?)
+    if not settings.enabled or not pose.ready then
+        return
+    end
+    if active_kit.mode == "graph" then
+        local motion = read_motion(ped)
+        local ctx = graph_context(motion)
+        local a = S.attack
+        if a then
+            if graph_is_charge(a.kind) then
+                return
+            end
+            -- MCO rule: chain only inside [WinOpen, WinClose], as fractions of
+            -- the clip's effective playback span. Locked presses are ignored;
+            -- after WinClose the clip is in recovery and must finish.
+            if not a.open_at or not a.close_at or S.clock < a.open_at or S.clock > a.close_at then
+                return
+            end
+            local e = if edge == "power" then "power" else "normal"
+            local slot = a.def and a.def.next and a.def.next[e]
+            if not slot then
+                return
+            end
+            local next_clip = graph_resolve(active_kit, slot, ctx)
+            if not next_clip then
+                return
+            end
+            local step = S.combo_step
+            if graph_play(ped, next_clip, step, e) then
+                S.combo_step = step + 1
+            end
+            return
+        end
+        local step = S.combo_step
+        local slot: string?
+        if edge == "power" then
+            slot = active_kit.starts and active_kit.starts.power
+        elseif motion.moving and motion.dir == "forward" and motion.sprint then
+            slot = active_kit.starts and (active_kit.starts.sprint_forward or active_kit.starts.normal)
+        else
+            slot = active_kit.starts and active_kit.starts.normal
+        end
+        if not slot then
+            return
+        end
+        local clip_id = graph_resolve(active_kit, slot, ctx)
+        if clip_id and graph_play(ped, clip_id, step, edge) then
+            S.combo_step = step + 1
+        end
+        return
+    end
+    -- Locked portion of the active clip: ignore the press (not queued). Only a
+    -- fresh rising edge at/after cancel_at may chain the next clip.
+    if S.attack and S.clock < S.attack.cancel_at then
+        return
+    end
+    -- Only reset the combo when no swing is active and the gap since the last
+    -- completed swing has passed; a press past cancel_at is a chain.
+    if not S.attack and S.clock - S.last_attack_end > settings.combo_gap then
+        S.combo_step = 0
+    end
+    local motion = read_motion(ped)
+    local trigger = if edge == "power" then "power" else "normal"
+    local entry = nil
+    local heavy = false
+    if trigger == "power" then
+        local heavy_key = pick_heavy_clip(motion, active_kit)
+        if heavy_key and active_kit.clip_defs[heavy_key] then
+            entry = active_kit.clip_defs[heavy_key]
+            heavy = true
+        end
+    end
+    if not entry then
+        entry = active_kit.clip_defs[pick_attack_key(S.combo_step, motion, active_kit.attack_banks)]
+    end
+    local base_rate = clamp(settings.attack_rate, RATE_MIN, MAX_RATE)
+    if settings.adaptive_rate then
+        local measured = S.measured[entry.clip]
+        local swing = DEFAULT_SWING
+        if type(measured) == "number" and measured > 0.15 and measured <= 3.0 then
+            swing = measured
+        end
+        if entry.dur > 0.1 then
+            base_rate = clamp(entry.dur / swing, RATE_MIN, MAX_RATE)
+        end
+    end
+    -- Kit speed and debug slow-mo scale the pose rate and the auto-finish time
+    -- together. note_release() still measures the raw control hold.
+    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale)
+    local rate_text = string.format("%.3f", rate)
+    rate = tonumber(rate_text) or rate -- the plugin parses this exact string
+    pose_play(ped, entry.clip, {
+        blend = string.format("%.3f", BLEND_IN),
+        rate = rate_text,
+    })
+    local duration = entry.dur / rate
+    S.attack = {
+        clip = entry.clip,
+        trigger = trigger,
+        heavy = heavy,
+        step = S.combo_step,
+        start = S.clock,
+        rate = rate,
+        dur = entry.dur,
+        cancel_at = S.clock + duration * CANCEL_FRACTION,
+        end_at = S.clock + duration,
+        released = false,
+    }
+    S.pose_owned = true
+    if settings.debug_overlay then
+        vise.log(TAG .. string.format(
+            "anim %s step=%d rate=%.3fx slow=%s kit=%s",
+            entry.clip,
+            S.combo_step + 1,
+            rate,
+            debug_slow_label(settings.debug_slow),
+            active_kit.label
+        ))
+    end
+    if not heavy then
+        S.combo_step += 1
+    end
+    if not S.logged_attack then
+        S.logged_attack = true
+        vise.log(TAG .. "sword moveset active: " .. entry.clip .. " (" .. tostring(S.trigger_diag or "") .. ")")
+    end
+end
+
+-- Release only feeds the adaptive timing measurement; the clip keeps playing
+-- and finishes on its own, so a press after cancel_at crossfades clip-to-clip
+-- instead of fading out to the stock Machete first.
+local function note_release()
+    local a = S.attack
+    if a and not a.released then
+        if active_kit.mode == "graph" and graph_is_charge(a.kind) then
+            a.released = true
+            return
+        end
+        local swing = S.clock - a.start
+        if swing >= 0.15 and swing <= 3.0 then
+            local old = S.measured[a.clip]
+            S.measured[a.clip] = if type(old) == "number" then old * 0.65 + swing * 0.35 else swing
+        end
+        a.released = true
+    end
+end
+
+local function finish_attack(ped: string)
+    if S.attack then
+        S.last_attack_end = S.clock
+        if S.pose_owned then
+            pose_stop(ped)
+        end
+        S.pose_owned = false
+        S.attack = nil
+        if active_kit.mode == "graph" then
+            -- MCO attackStop ends the state at clip end; the next press starts
+            -- a fresh chain from the kit's start nodes.
+            S.combo_step = 0
+        end
+    elseif S.pose_owned then
+        stop_attack_pose(ped)
+    end
+end
+
+local function toast(text: string, seconds: number?)
+    S.toast = text
+    S.toast_t = seconds or 2.4
+end
+
+local bridge = nil
+local page = nil
+local refresh_labels: (() -> ())? = nil
+
+-- Moveset kit selection -------------------------------------------------------
+
+local function kit_index(id: string): number
+    for i, k in ipairs(KITS) do
+        if k.id == id then
+            return i
+        end
+    end
+    return 1
+end
+
+local function kit_menu_label(): string
+    return string.format("Moveset kit: %s (%d/%d)", active_kit.label, kit_index(active_kit.id), #KITS)
+end
+
+-- Stop any active swing on its own pose and clear lock/combo state. S.melee_was
+-- is kept so a still-held attack control must release before the new kit swings.
+local function stop_attack_for_kit_change()
+    if S.pose_owned and S.ped then
+        pose_stop(S.ped)
+    end
+    S.attack = nil
+    S.pose_owned = false
+    S.combo_step = 0
+    S.last_attack_end = -99.0
+end
+
+local function register_kit(def: any): boolean
+    if type(def) ~= "table" or type(def.id) ~= "string" or def.id == "" or type(def.label) ~= "string" or def.label == "" then
+        return false
+    end
+    if type(def.clip_defs) ~= "table" or type(def.attack_banks) ~= "table" or type(def.attack_banks.neutral) ~= "table" then
+        return false
+    end
+    local existing = KIT_BY_ID[def.id]
+    if existing then
+        for i, k in ipairs(KITS) do
+            if k == existing then
+                KITS[i] = def
+                break
+            end
+        end
+        if active_kit == existing then
+            stop_attack_for_kit_change()
+            active_kit = def
+        end
+    else
+        table.insert(KITS, def)
+    end
+    KIT_BY_ID[def.id] = def
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
+local function select_kit(id: string): boolean
+    local next_kit = if type(id) == "string" then KIT_BY_ID[id] else nil
+    if not next_kit then
+        return false
+    end
+    if next_kit.id ~= active_kit.id then
+        stop_attack_for_kit_change()
+        active_kit = next_kit
+    end
+    settings.moveset_kit = active_kit.id
+    save_settings()
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
+local function announce_kit()
+    toast(kit_menu_label())
+    vise.log(TAG .. "moveset kit -> " .. kit_menu_label())
+end
+
+local function cycle_kit()
+    local next_kit = KITS[(kit_index(active_kit.id) % #KITS) + 1]
+    if next_kit and select_kit(next_kit.id) then
+        announce_kit()
+    end
+end
+
+-- Scripting/test hook for kit selection and runtime kit definitions:
+-- { cmd = "register", def = <kit entry> } | { cmd = "select", id = "..." } | { cmd = "next" }
+vise.events.on("vi_katana:kit", function(msg: any)
+    if type(msg) ~= "table" then
+        return
+    end
+    if msg.cmd == "register" then
+        register_kit(msg.def)
+    elseif msg.cmd == "select" and type(msg.id) == "string" then
+        if select_kit(msg.id) then
+            announce_kit()
+        end
+    elseif msg.cmd == "next" then
+        cycle_kit()
+    end
+end)
+
+-- F4 / menu action: turn Katana mode on and request (equip) the Katana carrier.
+local function spawn_enable()
+    local was_disabled = not settings.enabled
+    settings.enabled = true
+    if was_disabled then
+        save_settings()
+    end
+    if refresh_labels then
+        refresh_labels()
+    end
+    S.grant_now = true
+    toast("Katana spawn/enable requested (Machete slot)")
+end
+
+-- Scripted gun shop -----------------------------------------------------------
+-- The stock Machete carrier is not stocked by any Ammu-Nation catalog and VISE
+-- has no shop-stock hook, so the storefront is a VISE menu action: it reads and
+-- debits the wallet with VISE::_ADD_CASH and grants the carrier with
+-- VISE::_GIVE_ITEM_TO_PED (default fit 2: swap and remove the replaced item).
+-- Ownership is always read live from the game; settings.granted marks the
+-- one-time auto-grant as satisfied and settings.purchased records a shop sale.
+
+local function shop_menu_label(): string
+    if S.shop_pending then
+        return "Katana: equipping... (Machete slot)"
+    elseif S.shop_owned then
+        return "Katana: owned (equip on Machete slot)"
+    end
+    return string.format("Buy Katana ($%d)", SHOP_PRICE)
+end
+
+local function refresh_shop_labels()
+    if refresh_labels then
+        refresh_labels()
+    end
+end
+
+local function set_shop_owned(owned: boolean)
+    if S.shop_owned ~= owned then
+        S.shop_owned = owned
+        refresh_shop_labels()
+    end
+end
+
+local function shop_refuse(reason: string, detail: string)
+    toast(reason)
+    vise.log(TAG .. "shop: " .. detail)
+    return false
+end
+
+local function shop_buy()
+    local ped = S.ped or player_ped()
+    if not settings.enabled then
+        return shop_refuse("Shop closed: enable Katana mode first", "refused (Katana mode off), no charge")
+    end
+    if not ped or not exists(ped) then
+        return shop_refuse("Shop unavailable: no player ped", "refused (no player ped), no charge")
+    end
+    local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
+    if okdead and dead == true then
+        return shop_refuse("Shop unavailable: player is dead", "refused (player dead), no charge")
+    end
+    local okv, in_vehicle = call("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, false)
+    if okv and in_vehicle == true then
+        return shop_refuse("Leave the vehicle to visit the Katana shop", "refused (in vehicle), no charge")
+    end
+    local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+    if not okown then
+        return shop_refuse("Shop unavailable: inventory check failed", "refused (ownership check failed), no charge")
+    end
+    if own == true then
+        S.shop_pending = false
+        S.shop_owned = true
+        refresh_shop_labels()
+        if current_weapon(ped) == CARRIER then
+            toast("Katana already owned and equipped (Machete slot)")
+            vise.log(TAG .. "shop: already owned and equipped, no charge")
+        else
+            toast("Katana already owned (equip it from the weapon wheel)")
+            vise.log(TAG .. "shop: already owned, no charge")
+        end
+        return true
+    end
+    if S.shop_pending then
+        return shop_refuse("Katana purchase already in progress", "refused (grant already in progress), no charge")
+    end
+    local okb, balance = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, 0)
+    if not okb or type(balance) ~= "number" or balance ~= balance or balance < 0 then
+        return shop_refuse("Shop unavailable: wallet could not be read", "refused (wallet read failed), no charge")
+    end
+    if balance < SHOP_PRICE then
+        return shop_refuse(
+            string.format("Not enough cash: Katana costs $%d (wallet $%d)", SHOP_PRICE, balance),
+            string.format("refused (insufficient funds: wallet $%d, price $%d), no charge", balance, SHOP_PRICE)
+        )
+    end
+    local okpay, after = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, -SHOP_PRICE)
+    if not okpay or type(after) ~= "number" or after ~= after or after < 0 then
+        return shop_refuse("Shop unavailable: payment failed", "refused (wallet debit failed), no charge")
+    end
+    if not grant_carrier(ped) then
+        -- The debit went through but the game rejected the give: put it back.
+        local okref, refunded = call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, SHOP_PRICE)
+        local restored = okref and type(refunded) == "number" and refunded >= 0
+        vise.log(TAG .. string.format(
+            "shop: grant request rejected after $%d debit; refund %s (wallet $%s), purchase cancelled",
+            SHOP_PRICE,
+            if restored then "ok" else "FAILED",
+            if type(refunded) == "number" then tostring(refunded) else "?"
+        ))
+        toast(if restored then "Purchase failed: Katana not given (refunded)" else "Purchase failed: refund needed")
+        return false
+    end
+    S.shop_pending = true
+    S.shop_pending_until = S.clock + SHOP_GRANT_TIMEOUT
+    settings.granted = true
+    settings.purchased = true
+    save_settings()
+    refresh_shop_labels()
+    toast(string.format("Katana bought for $%d (Machete slot)", SHOP_PRICE))
+    vise.log(TAG .. string.format(
+        "shop: bought Katana for $%d (wallet $%d, grant requested); %s",
+        SHOP_PRICE,
+        after,
+        shop_menu_label()
+    ))
+    return true
+end
+
+-- Resolve the pending purchase grant and cache the initial ownership state for
+-- the menu label. Runs on the tick, never from a menu/event callback.
+local function tick_shop(ped: string)
+    if not S.shop_checked then
+        S.shop_checked = true
+        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+        if okown then
+            set_shop_owned(own == true)
+        end
+    end
+    if S.shop_pending then
+        local okown, own = call("WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, CARRIER, 0, false)
+        if okown and own == true then
+            S.shop_pending = false
+            S.shop_owned = true
+            refresh_shop_labels()
+            vise.log(TAG .. "shop: " .. shop_menu_label())
+        elseif S.clock >= S.shop_pending_until then
+            S.shop_pending = false
+            refresh_shop_labels()
+            vise.log(TAG .. "shop: Katana ownership not confirmed after purchase grant; menu reset")
+        end
+    end
+end
+
+-- Scripting/test hook for the shop: { cmd = "buy" } queues a purchase for the next tick.
+vise.events.on("vi_katana:shop", function(msg: any)
+    if type(msg) == "table" and msg.cmd == "buy" then
+        S.shop_request = true
+    end
+end)
+
+local function hello_tick(dt: number)
+    if pose.ready or pose.hellos >= 10 then
+        return
+    end
+    pose.hello_t -= dt
+    if pose.hello_t <= 0 then
+        pose.hello_t = 2.0
+        pose.hellos += 1
+        pcall(vise.events.emit, POSE_EVENT, { cmd = "hello" })
+        if pose.hellos == 10 then
+            vise.log(TAG .. "pose plugin vi-katana.asi not found: sword attack poses disabled")
+        end
+    end
+end
+
+local function tick(dt: number)
+    local step = if dt > 0 and dt < 0.5 then dt else 1 / 60
+    S.clock += step
+    if S.toast_t > 0 then
+        S.toast_t = math.max(0, S.toast_t - step)
+    end
+    if not vise.native.available() then
+        return
+    end
+    hello_tick(step)
+
+    local ped = player_ped()
+    if S.ped and S.ped ~= ped then
+        cleanup(S.ped, true)
+    end
+    S.ped = ped
+    if S.shop_request then
+        S.shop_request = false
+        shop_buy()
+    end
+    if not ped or not exists(ped) then
+        if S.pose_owned or S.weapon_hidden or prop.obj or prop.pending then
+            cleanup(ped, true)
+        end
+        sweep_props(S.clock)
+        return
+    end
+
+    local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
+    if okdead and dead == true then
+        if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
+            cleanup(ped, true)
+        end
+        sweep_props(S.clock)
+        return
+    end
+    tick_shop(ped)
+    local ok_f4, f4 = pcall(vise.input.just_pressed, SPAWN_KEY)
+    if ok_f4 and f4 == true then
+        spawn_enable()
+    end
+    if not settings.enabled then
+        if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
+            cleanup(ped, true)
+        end
+        sweep_props(S.clock)
+        return
+    end
+
+    -- First-run grant: one request at a time, confirmed by ownership before
+    -- the saved flag flips so a failed send is retried next session.
+    if settings.auto_grant and not settings.granted and not S.grant_now then
+        if carrier_owned(ped) then
+            settings.granted = true
+            save_settings()
+            set_shop_owned(true)
+        elseif S.clock >= S.grant_next then
+            if S.grant_tries < 8 then
+                grant_carrier(ped)
+                S.grant_tries += 1
+                S.grant_next = S.clock + 2.0
+            else
+                S.grant_tries = 0
+                S.grant_next = S.clock + 15.0
+            end
+        end
+    end
+    if S.grant_now then
+        S.grant_now = false
+        if grant_carrier(ped) then
+            toast("Katana requested (Machete slot)")
+            S.grant_next = S.clock + 2.0
+        else
+            toast("Could not request the Katana")
+        end
+    end
+
+    local okv, in_vehicle = call("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", ped, false)
+    local carrier = current_weapon(ped) == CARRIER and not (okv and in_vehicle == true)
+    S.active = carrier
+
+    local prop_ready = tick_prop(ped, carrier, S.clock)
+    hide_stock_weapon(ped, carrier and prop_ready, S.clock)
+
+    if not carrier then
+        if S.pose_owned or S.attack then
+            if S.pose_owned then
+                pose_stop(ped)
+            end
+            S.pose_owned = false
+            S.attack = nil
+        end
+        S.melee_was = false
+        S.power_was = false
+        S.combo_step = 0
+        sweep_props(S.clock)
+        return
+    end
+
+    suppress_power_defaults()
+
+    local charge_intro_pending = active_kit.mode == "graph" and S.attack and S.attack.kind == "charge_intro"
+    if S.attack and S.clock >= S.attack.end_at and not charge_intro_pending then
+        finish_attack(ped)
+    end
+    local now, diag = melee_active(ped)
+    S.trigger_diag = diag
+    local pdown = power_is_down()
+    local normal_edge = now and not S.melee_was
+    local power_edge = pdown and not S.power_was
+    if power_edge then
+        start_attack(ped, "power")
+    elseif normal_edge then
+        start_attack(ped, "normal")
+    end
+    local trig = S.attack and S.attack.trigger
+    local released_normal = not now and S.melee_was
+    local released_power = not pdown and S.power_was
+    if (trig == "power" and released_power) or (trig ~= "power" and released_normal) then
+        note_release()
+    end
+    S.melee_was = now
+    S.power_was = pdown
+    if active_kit.mode == "graph" then
+        tick_graph_charge(ped, pdown)
+        if S.attack and S.clock >= S.attack.end_at then
+            finish_attack(ped)
+        end
+    end
+
+    sweep_props(S.clock)
+end
+
+-- VISE menu ------------------------------------------------------------------
+
+refresh_labels = function()
+    if page then
+        page:set_toggle("enabled", settings.enabled)
+        page:set_toggle("auto_grant", settings.auto_grant)
+        page:set_toggle("adaptive", settings.adaptive_rate)
+        page:set_toggle("hud", settings.show_hud)
+        page:set_toggle("debug_overlay", settings.debug_overlay)
+        page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
+        page:set_label("moveset_kit", kit_menu_label())
+        page:set_label("shop", shop_menu_label())
+    end
+end
+
+if MenuBridge then
+    local ok, err = pcall(function()
+        bridge = MenuBridge.new()
+        page = bridge:add_menu("vi_katana", "VI Katana", "Sword weapon on the Machete slot with custom model and attack animations")
+        page:add_toggle("enabled", "Katana sword mode", "Hide the stock Machete while the katana prop is attached and play sword attack clips with it (OFF restores the plain Machete).", settings.enabled, function(on: boolean)
+            settings.enabled = on
+            save_settings()
+            refresh_labels()
+            if not on then
+                toast("Katana mode off: Machete moveset")
+            end
+        end)
+        page:add_action("spawn", "Spawn & Enable Katana  [F4]", "Turns Katana mode ON and grants/equips the Katana on the game's Machete weapon spec (same as pressing F4).", function()
+            spawn_enable()
+        end)
+        page:add_toggle("auto_grant", "Grant Katana once on first load", "On the first load after install, add and equip the Katana automatically; later loads leave it in your inventory.", settings.auto_grant, function(on: boolean)
+            settings.auto_grant = on
+            save_settings()
+        end)
+        page:add_action("shop", shop_menu_label(), string.format("Scripted gun-shop storefront: buy the Katana on the Machete weapon slot for $%d from your wallet (the stock Machete catalog price). Needs Katana mode on, on foot and alive; never charges when you already own it or lack the cash.", SHOP_PRICE), function()
+            S.shop_request = true
+        end)
+        page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 or gamepad Y (directional heavies in bank kits, power graph in Centurion).", function()
+            cycle_kit()
+        end)
+        page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each sword clip to a typical native swing (or your measured swing), clamped 0.25–3×, so the 2H moveset stays in time and starts its next clip smoothly.", settings.adaptive_rate, function(on: boolean)
+            settings.adaptive_rate = on
+            save_settings()
+            refresh_labels()
+        end)
+        page:add_toggle("hud", "Show Katana HUD", "Small bottom-left KATANA status while the sword is in hand.", settings.show_hud, function(on: boolean)
+            settings.show_hud = on
+            save_settings()
+            refresh_labels()
+        end)
+        page:add_toggle("debug_overlay", "Show animation debug overlay", "Shows the active attack clip, combo step, elapsed/total time, effective rate and slow-mo multiplier above the HUD while the Katana is in hand, and logs each clip start (works with the KATANA chip hidden).", settings.debug_overlay, function(on: boolean)
+            settings.debug_overlay = on
+            save_settings()
+            refresh_labels()
+            if on then
+                vise.log(TAG .. string.format("debug overlay on (slow=%s)", debug_slow_label(settings.debug_slow)))
+            end
+        end)
+        page:add_action("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow), "Cycles the debug attack slow-motion multiplier: 1x (normal) → 0.5x → 0.25x. Lowers the pose playback rate and stretches the clip auto-finish to match; adaptive swing timing still measures the raw control hold.", function()
+            settings.debug_slow = debug_slow_next(settings.debug_slow)
+            save_settings()
+            refresh_labels()
+            toast("Attack debug speed: " .. debug_slow_label(settings.debug_slow))
+            vise.log(TAG .. "attack debug speed: " .. debug_slow_label(settings.debug_slow))
+        end)
+        page:add_action("status", "Log Katana status", "Write the active weapon, prop and attack state to the log.", function()
+            vise.log(TAG .. string.format(
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s (%s)",
+                tostring(S.active),
+                if prop.obj then "attached" else if prop.pending then "spawning" else "none",
+                tostring(S.weapon_hidden),
+                tostring(S.pose_owned),
+                S.combo_step,
+                debug_slow_label(settings.debug_slow),
+                tostring(settings.debug_overlay),
+                active_kit.label,
+                active_kit.id
+            ))
+        end)
+    end)
+    if not ok then
+        vise.log(TAG .. "VISE menu page not added: " .. tostring(err))
+        bridge = nil
+        page = nil
+    elseif bridge:sync(true) then
+        vise.log(TAG .. "VISE menu page registered")
+    else
+        vise.log(TAG .. "VISE menu page sync failed")
+    end
+end
+
+-- HUD ------------------------------------------------------------------------
+
+vise.ui.on_hud(function()
+    if not (vise.ui and vise.ui.viewport_size) then
+        return
+    end
+    local ok, vw, vh = pcall(vise.ui.viewport_size)
+    if not ok or type(vw) ~= "number" or vw <= 0 or type(vh) ~= "number" or vh <= 0 then
+        return
+    end
+    -- Draws a chip with its bottom edge at `bottom`; returns its top edge so
+    -- stacked chips can sit above it.
+    local function draw_chip(text: string, sub: string, accent: { number }, alpha: number, bottom: number): number
+        local w1, h1 = vise.ui.measure_text(text)
+        local w2 = 0
+        if sub ~= "" then
+            w2 = vise.ui.measure_text(sub)
+        end
+        local w = math.max(w1, w2) + 30
+        local h = h1 + (if sub ~= "" then 18 else 8)
+        local x, y = vw * 0.025, bottom - h
+        vise.ui.draw_rect(x, y, w, h, 0.025, 0.03, 0.04, 0.78 * alpha, 6)
+        vise.ui.draw_rect(x, y, 3, h, accent[1], accent[2], accent[3], 0.95 * alpha, 2)
+        vise.ui.draw_text(x + 16, y + 5, text, 0.96, 0.94, 0.88, alpha)
+        if sub ~= "" then
+            vise.ui.draw_text(x + 16, y + h1 + 4, sub, 0.62, 0.64, 0.68, 0.92 * alpha)
+        end
+        return y
+    end
+    local bottom = vh - vh * 0.06
+    local gap = 8
+    if settings.show_hud and S.active and S.toast_t <= 0 then
+        local sub = if S.attack then "COMBO " .. tostring(S.attack.step + 1) else "RT / LMB attack"
+        bottom = draw_chip("KATANA", sub, { 0.86, 0.25, 0.20 }, 0.92, bottom) - gap
+    end
+    if settings.debug_overlay and S.active then
+        local title, detail = debug_attack_readout(S.attack, S.clock, settings.debug_slow, active_kit.label)
+        bottom = draw_chip(title, detail, { 0.30, 0.72, 0.92 }, 0.94, bottom) - gap
+    end
+    if S.toast_t > 0 and S.toast ~= "" then
+        local a = math.min(1, S.toast_t / 0.25)
+        draw_chip("VI KATANA", S.toast, { 0.86, 0.70, 0.32 }, a, bottom)
+    end
+end)
+
+-- Ticks / reload -------------------------------------------------------------
+
+vise.on_tick(function(dt: number)
+    if bridge then
+        bridge:poll()
+        if bridge:is_dirty() then
+            bridge:sync(false)
+        end
+    end
+    tick(dt)
+end)
+
+vise.on_unload(function(reason: string)
+    if reason == "shutdown" then
+        return
+    end
+    cleanup(S.ped, true)
+end)
+
+vise.log(TAG .. "ready: Katana weapon mode on the Machete slot (kit " .. active_kit.label .. ", standalone VISE plugin)")

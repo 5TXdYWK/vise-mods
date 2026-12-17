@@ -1,0 +1,28 @@
+# frost_spirit materials (shared UV atlas; palette groups for stream_prop.py)
+newmtl frost_spirit_grip
+Kd 1.000 1.000 1.000
+Ka 0.000 0.000 0.000
+Ks 0.9373 0.7608 0.7608
+d 1.0
+illum 2
+map_Kd textures/frost_spirit_d.png
+map_Bump -bm 1.0 textures/frost_spirit_n.png
+
+newmtl frost_spirit_guard
+Kd 1.000 1.000 1.000
+Ka 0.000 0.000 0.000
+Ks 0.9373 0.7608 0.7608
+d 1.0
+illum 2
+map_Kd textures/frost_spirit_d.png
+map_Bump -bm 1.0 textures/frost_spirit_n.png
+
+newmtl frost_spirit_blade
+Kd 1.000 1.000 1.000
+Ka 0.000 0.000 0.000
+Ks 0.9373 0.7608 0.7608
+d 1.0
+illum 2
+map_Kd textures/frost_spirit_d.png
+map_Bump -bm 1.0 textures/frost_spirit_n.png
+

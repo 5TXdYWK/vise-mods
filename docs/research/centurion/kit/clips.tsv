@@ -1,0 +1,33 @@
+id	frames	dur	source	contexts	window_open	window_close	next_normal	next_power	motion
+cent_attack1	61	2.0	8071010/mco_attack1.hkx	base	0.3	0.5	attack2	powerattack2	forward,neutral
+cent_attack2	61	2.0	8071010/mco_attack2.hkx	base	0.35	0.5667	attack3	powerattack3	forward,neutral
+cent_attack3	56	1.8333	8071010/mco_attack3.hkx	base	0.3455	0.5818	attack4	powerattack4	forward,neutral
+cent_attack4	61	2.0	8071010/mco_attack4.hkx	base	0.35	0.5667	attack5	powerattack3	forward,neutral
+cent_attack5	61	2.0	8071010/mco_attack5.hkx	base	0.3	0.5	attack2	powerattack2	forward,neutral
+cent_attack6	61	2.0	8071010/mco_attack6.hkx	base	0.35	0.5667	attack5	powerattack3	forward,neutral
+cent_attack7	70	2.3	8071010/mco_attack7.hkx	base	0.3913	0.5652	attack2	powerattack2	forward,neutral
+cent_attack8	70	2.3	8071010/mco_attack8.hkx	base	0.3913	0.5652	attack2	powerattack2	forward,neutral
+cent_attack9	56	1.8333	8071010/mco_attack9.hkx	base	0.3273	0.5455	attack2	powerattack2	forward,neutral
+cent_attack10	56	1.8333	8071010/mco_attack10.hkx	base	0.2727	0.4546	attack2	powerattack2	neutral
+cent_attack11	61	2.0	8071010/mco_attack11.hkx	base	0.35	0.5667	attack3	powerattack3	
+cent_powerattack1	65	2.1333	8071010/mco_powerattack1.hkx	base	0.3125	0.3906	attack10	powerattack7	left,neutral,right
+cent_powerattack2	74	2.4333	8071010/mco_powerattack2.hkx	base	0.548	0.6438	attack7	powerattack9	forward,neutral
+cent_powerattack3	66	2.1667	8071010/mco_powerattack3.hkx	base	0.3846	0.4615	attack8	powerattack10	forward,neutral
+cent_powerattack4	55	1.8	8071010/mco_powerattack4.hkx	base	0.463	0.5185	attack9	powerattack5	back,forward,neutral
+cent_powerattack5	66	2.1667	8071010/mco_powerattack5.hkx	base	0.3846	0.4615	attack8	powerattack10	back,forward,left,neutral,right
+cent_powerattack6	55	1.8	8071010/mco_powerattack6.hkx	base	0.463	0.5185	attack9	powerattack5	left,right
+cent_powerattack7	72	2.3667	8071010/mco_powerattack7.hkx	base	0.3521	0.5634	attack2	powerattack8	left,neutral,right
+cent_powerattack8	70	2.3	8071010/mco_powerattack8.hkx	base	0.3261	0.5072	attack3	powerattack7	left,neutral,right
+cent_powerattack9	78	2.5667	8071010/mco_powerattack9.hkx	base	0.5065	0.6364	attack7	powerattack9	back,forward,left,neutral,right
+cent_powerattack10	74	2.4333	8071010/mco_powerattack10.hkx	base	0.548	0.6438	attack7	powerattack9	back,forward,left,neutral,right
+cent_powerattackloop1	100	3.3333	8071010/MCO_PowerAttackLoop1.hkx	base					back
+cent_powerattackoutro1	42	1.3667	8071010/MCO_PowerAttackOutro1.hkx	base					back
+cent_sprintattack	58	1.9	8071010/MCO_SprintAttack.hkx	base	0.5965	0.7018	attack6	powerattack2	neutral
+cent_powerattack1_forward	48	1.5667	8071011/mco_powerattack1.hkx	forward	0.6808	0.8936	attack6	powerattack1	forward
+cent_attack_dir_right	61	2.0	8071012/mco_attack1.hkx;8071012/mco_attack10.hkx;8071012/mco_attack2.hkx;8071012/mco_attack3.hkx;8071012/mco_attack4.hkx;8071012/mco_attack5.hkx;8071012/mco_attack6.hkx;8071012/mco_attack7.hkx;8071012/mco_attack8.hkx;8071012/mco_attack9.hkx	right	0.5333	0.6333	attack1	powerattack6	right
+cent_attack_dir_back	80	2.6333	8071013/mco_attack1.hkx;8071013/mco_attack10.hkx;8071013/mco_attack2.hkx;8071013/mco_attack3.hkx;8071013/mco_attack4.hkx;8071013/mco_attack5.hkx;8071013/mco_attack6.hkx;8071013/mco_attack7.hkx;8071013/mco_attack8.hkx;8071013/mco_attack9.hkx	back	0.4684	0.6582	attack4	powerattack4	back
+cent_chargeintro	13	0.4	8071013/mco_powerattack1.hkx	back					back
+cent_attack_dir_left	61	2.0	8071014/mco_attack1.hkx;8071014/mco_attack10.hkx;8071014/mco_attack2.hkx;8071014/mco_attack3.hkx;8071014/mco_attack4.hkx;8071014/mco_attack5.hkx;8071014/mco_attack6.hkx;8071014/mco_attack7.hkx;8071014/mco_attack8.hkx;8071014/mco_attack9.hkx	left	0.5333	0.7167	attack1	powerattack6	left
+cent_outro_charge1	42	1.3667	8071015/MCO_PowerAttackOutro1.hkx	charge_stage_1					charge_stage_effects
+cent_outro_charge2	42	1.3667	8071016/MCO_PowerAttackOutro1.hkx	charge_stage_2					charge_stage_effects
+cent_outro_charge3	42	1.3667	8071017/MCO_PowerAttackOutro1.hkx;8071017/MCO_PowerAttackOutro4.hkx	charge_stage_3					charge_stage_effects

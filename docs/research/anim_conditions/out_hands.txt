@@ -1,0 +1,112 @@
+================================================================================================
+katana_attack_right  (2hm_attackright)  frames=61
+  Lfoot: relCOM x=[-0.15,-0.11] y=[+0.20,+0.39] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(+0.001,-0.007) m
+          high point relCOM=(-0.11,+0.20,-0.37) @f32
+  Rfoot: relCOM x=[+0.13,+0.17] y=[-0.36,-0.13] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(-0.000,-0.004) m
+          high point relCOM=(+0.17,-0.36,-0.37) @f32
+
+================================================================================================
+katana_attack_left  (2hm_attackLeft)  frames=61
+  Lfoot: relCOM x=[-0.44,-0.11] y=[+0.07,+0.40] lowest_z=-0.57  planted f50-f60 slide_rel_xy=(-0.007,-0.029) m
+          high point relCOM=(-0.19,+0.07,-0.40) @f36
+  Rfoot: relCOM x=[+0.06,+0.33] y=[-0.28,-0.05] lowest_z=-0.57  planted f50-f60 slide_rel_xy=(-0.036,+0.018) m
+          high point relCOM=(+0.33,-0.07,-0.39) @f36
+
+================================================================================================
+katana_attack_power  (2hm_attackpower)  frames=65
+  Lfoot: relCOM x=[-0.18,-0.03] y=[-0.38,+0.43] lowest_z=-0.56  planted f62-f64 slide_rel_xy=(-0.006,-0.053) m
+          high point relCOM=(-0.11,+0.19,-0.27) @f37
+  Rfoot: relCOM x=[+0.04,+0.17] y=[-0.37,+0.27] lowest_z=-0.56  planted f62-f64 slide_rel_xy=(-0.006,-0.003) m
+          high point relCOM=(+0.17,-0.37,-0.27) @f39
+
+================================================================================================
+katana_attack_power_forward  (2hm_attackpowerforward)  frames=51
+  Lfoot: relCOM x=[-0.16,-0.03] y=[-0.51,+0.19] lowest_z=-0.57  planted f0-f2 slide_rel_xy=(-0.001,-0.035) m
+          high point relCOM=(-0.16,-0.09,-0.28) @f39
+  Rfoot: relCOM x=[-0.11,+0.19] y=[-0.44,+0.38] lowest_z=-0.57  planted f0-f2 slide_rel_xy=(-0.003,-0.001) m
+          high point relCOM=(+0.11,+0.11,-0.25) @f33
+
+================================================================================================
+katana_attack_power_left  (2hm_attackpowerleft)  frames=71
+  Lfoot: relCOM x=[-0.38,+0.35] y=[-0.24,+0.25] lowest_z=-0.52  planted f58-f64 slide_rel_xy=(+0.389,-0.300) m
+          high point relCOM=(+0.20,+0.25,-0.39) @f47
+  Rfoot: relCOM x=[-0.35,+0.41] y=[-0.34,+0.23] lowest_z=-0.52  planted f8-f30 slide_rel_xy=(+0.551,-0.199) m
+          high point relCOM=(+0.14,-0.28,-0.43) @f35
+
+================================================================================================
+katana_attack_power_right  (2hm_attackpowerright)  frames=71
+  Lfoot: relCOM x=[-0.34,+0.30] y=[-0.31,+0.13] lowest_z=-0.59  planted f0-f3 slide_rel_xy=(-0.054,-0.126) m
+          high point relCOM=(+0.08,-0.17,-0.32) @f37
+  Rfoot: relCOM x=[-0.35,+0.26] y=[-0.16,+0.15] lowest_z=-0.58  planted f0-f3 slide_rel_xy=(+0.018,+0.135) m
+          high point relCOM=(-0.01,+0.13,-0.37) @f34
+
+================================================================================================
+katana_attack_sprint  (2hm_runfwdattackright)  frames=61
+  Lfoot: relCOM x=[-0.15,-0.07] y=[-0.27,+0.49] lowest_z=-0.57  planted f53-f60 slide_rel_xy=(-0.019,+0.025) m
+          high point relCOM=(-0.09,+0.06,-0.38) @f32
+  Rfoot: relCOM x=[+0.10,+0.20] y=[-0.40,+0.21] lowest_z=-0.57  planted f10-f19 slide_rel_xy=(-0.023,-0.427) m
+          high point relCOM=(+0.16,-0.28,-0.34) @f32
+
+================================================================================================
+katana_attack_run_forward_left  (2hm_runfwdattackleft)  frames=61
+  Lfoot: relCOM x=[-0.44,-0.11] y=[-0.33,+0.34] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(+0.049,+0.000) m
+          high point relCOM=(-0.21,-0.02,-0.40) @f36
+  Rfoot: relCOM x=[+0.06,+0.33] y=[-0.28,+0.37] lowest_z=-0.57  planted f56-f60 slide_rel_xy=(-0.004,-0.100) m
+          high point relCOM=(+0.33,+0.08,-0.37) @f36
+
+================================================================================================
+katana_attack_run_back_left  (2hm_runbwdattackleft)  frames=61
+  Lfoot: relCOM x=[-0.44,-0.11] y=[-0.01,+0.42] lowest_z=-0.56  planted f56-f60 slide_rel_xy=(+0.038,-0.095) m
+          high point relCOM=(-0.19,+0.12,-0.40) @f36
+  Rfoot: relCOM x=[+0.06,+0.33] y=[-0.32,+0.06] lowest_z=-0.57  planted f53-f60 slide_rel_xy=(-0.015,+0.119) m
+          high point relCOM=(+0.33,+0.06,-0.39) @f36
+
+================================================================================================
+katana_attack_run_back_right  (2hm_runbwdattackright)  frames=61
+  Lfoot: relCOM x=[-0.15,-0.11] y=[-0.06,+0.27] lowest_z=-0.56  no planted segment
+          high point relCOM=(-0.11,+0.22,-0.38) @f35
+  Rfoot: relCOM x=[+0.13,+0.22] y=[-0.41,+0.05] lowest_z=-0.56  no planted segment
+          high point relCOM=(+0.17,-0.28,-0.39) @f32
+
+================================================================================================
+katana_attack_run_left_left  (2hm_runleftattackleft)  frames=61
+  Lfoot: relCOM x=[-0.42,+0.24] y=[+0.06,+0.42] lowest_z=-0.56  planted f58-f60 slide_rel_xy=(-0.041,+0.002) m
+          high point relCOM=(-0.11,+0.30,-0.42) @f1
+  Rfoot: relCOM x=[-0.27,+0.36] y=[-0.28,-0.05] lowest_z=-0.57  planted f56-f60 slide_rel_xy=(+0.144,+0.004) m
+          high point relCOM=(+0.09,-0.20,-0.40) @f34
+
+================================================================================================
+katana_attack_run_left_right  (2hm_runleftattackright)  frames=61
+  Lfoot: relCOM x=[-0.32,+0.24] y=[+0.20,+0.37] lowest_z=-0.56  planted f58-f60 slide_rel_xy=(+0.034,-0.021) m
+          high point relCOM=(+0.09,+0.21,-0.37) @f32
+  Rfoot: relCOM x=[-0.18,+0.43] y=[-0.33,-0.11] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(-0.051,-0.007) m
+          high point relCOM=(+0.10,-0.31,-0.31) @f32
+
+================================================================================================
+katana_attack_run_right_left  (2hm_runrightattackleft)  frames=61
+  Lfoot: relCOM x=[-0.42,+0.05] y=[+0.06,+0.41] lowest_z=-0.56  planted f56-f60 slide_rel_xy=(-0.144,+0.015) m
+          high point relCOM=(-0.42,+0.07,-0.39) @f36
+  Rfoot: relCOM x=[-0.30,+0.49] y=[-0.28,-0.05] lowest_z=-0.55  planted f57-f60 slide_rel_xy=(+0.008,+0.002) m
+          high point relCOM=(+0.22,-0.07,-0.39) @f36
+
+================================================================================================
+katana_attack_run_right_right  (2hm_runrightattackrt)  frames=61
+  Lfoot: relCOM x=[-0.41,+0.23] y=[+0.18,+0.32] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(-0.084,-0.034) m
+          high point relCOM=(-0.01,+0.22,-0.35) @f32
+  Rfoot: relCOM x=[-0.15,+0.47] y=[-0.37,-0.13] lowest_z=-0.56  planted f57-f60 slide_rel_xy=(-0.037,-0.004) m
+          high point relCOM=(-0.06,-0.36,-0.35) @f37
+
+katana_attack_right          Rhand strike f25 (0.83s) speed=8.4m/s v=(+6.2,-3.8,-4.2) path x: windup f16 x=-0.07 -> strike x=+0.06 -> f30 x=+0.34   y: -0.25->+0.49->+0.04  z: +0.69->+0.25->+0.09
+katana_attack_right          Lhand strike f26 (0.87s) speed=4.7m/s v=(+2.9,-3.6,-0.7) path x: windup f16 x=-0.15 -> strike x=+0.21 -> f31 x=+0.20   y: -0.09->+0.16->+0.09  z: +0.66->+0.16->+0.16
+katana_attack_left           Rhand strike f24 (0.80s) speed=11.1m/s v=(-5.4,+9.6,-1.8) path x: windup f16 x=+0.26 -> strike x=+0.30 -> f29 x=-0.45   y: -0.15->+0.29->+0.10  z: +0.37->+0.24->+0.26
+katana_attack_left           Lhand strike f24 (0.80s) speed=8.2m/s v=(-6.6,+4.9,-0.7) path x: windup f16 x=+0.34 -> strike x=+0.18 -> f29 x=-0.26   y: -0.03->+0.34->+0.02  z: +0.36->+0.25->+0.32
+katana_attack_power          Rhand strike f31 (1.03s) speed=9.1m/s v=(+4.4,-7.8,-1.6) path x: windup f10 x=-0.01 -> strike x=+0.32 -> f36 x=+0.17   y: -0.05->+0.16->-0.35  z: +0.71->+0.08->+0.40
+katana_attack_power          Lhand strike f31 (1.03s) speed=5.3m/s v=(+3.0,-4.4,-0.3) path x: windup f21 x=-0.22 -> strike x=+0.21 -> f36 x=+0.19   y: -0.12->+0.16->-0.08  z: +0.59->+0.16->+0.24
+katana_attack_power_forward  Rhand strike f35 (1.17s) speed=9.6m/s v=(+8.8,-3.2,+1.8) path x: windup f15 x=+0.34 -> strike x=+0.36 -> f40 x=+0.36   y: -0.12->+0.44->-0.19  z: +0.20->+0.24->+0.35
+katana_attack_power_forward  Lhand strike f2 (0.07s) speed=4.5m/s v=(-4.3,+0.2,-1.4) path x: windup f1 x=+0.03 -> strike x=-0.09 -> f7 x=-0.07   y: +0.13->+0.14->-0.13  z: +0.10->+0.04->+0.09
+katana_attack_power_left     Rhand strike f33 (1.10s) speed=6.1m/s v=(+1.7,-4.7,-3.5) path x: windup f1 x=+0.28 -> strike x=+0.21 -> f38 x=+0.09   y: -0.18->+0.19->-0.12  z: +0.08->+0.20->+0.16
+katana_attack_power_left     Lhand strike f32 (1.07s) speed=6.9m/s v=(+3.7,-4.2,-4.0) path x: windup f0 x=-0.21 -> strike x=+0.05 -> f37 x=+0.09   y: -0.17->+0.29->-0.12  z: +0.07->+0.27->+0.10
+katana_attack_power_right    Rhand strike f36 (1.20s) speed=11.5m/s v=(-7.1,+2.7,-8.7) path x: windup f32 x=+0.26 -> strike x=+0.11 -> f41 x=-0.24   y: -0.07->+0.36->-0.05  z: +0.74->+0.55->+0.03
+katana_attack_power_right    Lhand strike f36 (1.20s) speed=8.4m/s v=(-3.0,-0.8,-7.8) path x: windup f34 x=+0.08 -> strike x=-0.01 -> f41 x=-0.11   y: +0.04->+0.33->-0.10  z: +0.72->+0.45->+0.13
+katana_attack_sprint         Rhand strike f25 (0.83s) speed=8.4m/s v=(+6.2,-3.8,-4.2) path x: windup f16 x=-0.07 -> strike x=+0.06 -> f30 x=+0.34   y: -0.25->+0.49->+0.02  z: +0.69->+0.25->+0.08
+katana_attack_sprint         Lhand strike f26 (0.87s) speed=4.7m/s v=(+2.9,-3.7,-0.8) path x: windup f16 x=-0.15 -> strike x=+0.21 -> f31 x=+0.21   y: -0.09->+0.16->+0.07  z: +0.66->+0.16->+0.15

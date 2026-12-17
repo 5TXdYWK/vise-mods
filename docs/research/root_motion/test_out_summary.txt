@@ -1,0 +1,22 @@
+katana_attack_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_power_forward.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_power_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_power_right.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_power.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_right.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_back_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_back_right.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_forward_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_left_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_left_right.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_right_left.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_run_right_right.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_attack_sprint.vian: ALL PASS | root motion: none -> zero curve: PASS
+katana_kos_attack1.vian: ALL PASS | root motion: 66 frames, total (0.000, 0.760) m, max step 0.130 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_attack2.vian: ALL PASS | root motion: 51 frames, total (0.000, 0.660) m, max step 0.120 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_attack3.vian: ALL PASS | root motion: 54 frames, total (0.000, 0.780) m, max step 0.130 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_power1.vian: ALL PASS | root motion: 53 frames, total (0.000, 1.470) m, max step 0.240 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_power2.vian: ALL PASS | root motion: 51 frames, total (0.000, 2.650) m, max step 0.090 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_power3.vian: ALL PASS | root motion: 56 frames, total (0.000, 1.060) m, max step 0.080 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_power4.vian: ALL PASS | root motion: 46 frames, total (0.000, 1.130) m, max step 0.070 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
+katana_kos_power5.vian: ALL PASS | root motion: 54 frames, total (0.000, 0.450) m, max step 0.090 m/frame, eval err 0.00000 m, forward monotonic yes: PASS
