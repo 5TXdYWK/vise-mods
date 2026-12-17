@@ -11,13 +11,13 @@ A collection of mods for GTA VI `1.0.2.1` on [VISE](https://github.com/5TXdYWK/V
 | [vise-speedometer](vise-speedometer/) | Usable | Need for Speed: Underground 2 style speedometer cluster. |
 | [vise-nemesis](vise-nemesis/) | Usable | Enemies you spare can come back with a name, a grudge and helpers. They level up, use better guns and remember you between saves. |
 | [living-world](living-world/) | **Abandoned** | Unfinished living-world and nemesis layer. Abandoned and not usable. |
-| [VI-Katana](VI-Katana/) | Usable; live PBR / root-motion / chain tuning ongoing | Standalone katana sword mode: pose-override plugin, Luau controller, 54 converted clips in three moveset kits, streamed katana prop and patched PBR texture pool. |
+| [VI-Katana](VI-Katana/) | Usable; live PBR / root-motion / chain tuning ongoing | Standalone katana sword mode: pose-override plugin, Luau controller, 54 converted clips in three moveset kits, blade-trace hits, scripted shop/storefront, selectable swing/impact sound sets, streamed katana prop and runtime PBR textures (`texswap.asi`). |
 
 ## Install
 
 Install each mod separately by following the README in its folder. Most need VISE `0.3.x`, `enable_overlay = true` in `vise.ini`, and their files copied into the runner's `bin\scripts\` folder.
 
-VI Katana is separate: it needs VISE `0.7.x` (built/tested against 0.7.1) on GTA VI 1.0.2.1 and has its own build, install and texture-pool steps in [VI-Katana/README.md](VI-Katana/README.md). Its prebuilt package is `VI-Katana/dist/VI-Katana-v1.0.zip`.
+VI Katana is separate: it needs VISE `0.7.x` (built/tested against 0.7.1) on GTA VI 1.0.2.1 and has its own build, install and runtime-texture steps in [VI-Katana/README.md](VI-Katana/README.md). Its prebuilt package is `VI-Katana/dist/VI-Katana-v1.0.zip`.
 
 ## Research & documentation
 

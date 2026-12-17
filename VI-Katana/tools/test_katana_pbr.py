@@ -1,8 +1,11 @@
-"""Offline self-checks for the PBR prop, texture-pool patch and Gfx10 tiling."""
+"""Offline self-checks for the PBR prop, runtime .dgtex textures and Gfx10 tiling."""
 import importlib
 import struct
 import sys
 from pathlib import Path
+
+import numpy as np
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -16,148 +19,94 @@ import drawable_write as dw  # noqa: E402
 import rsc8  # noqa: E402
 import zdr  # noqa: E402
 
-EXPECTED_NAMES = {
-    "basecolor": "vi_katana_basecolor_3",
-    "normal": "vi_katana_normal_5",
-    "specular": "vi_katana_specular",
+EXPECTED = {
+    "basecolor": ("vi_katana_basecolor_43489", 0xFFFFB0008B4289F4, 0x47858CD4, 99),
+    "normal": ("vi_katana_normal_134662", 0xFFFFA5BAFBFA878E, 0xCF1800A6, 98),
+    "specular": ("vi_katana_specular_5044", 0xFFFF9B8552D5F160, 0x40FDD00A, 98),
 }
-
-
-def row_parts(w):
-    return {
-        "off": (w & 0x3FFFFFF) * 256,
-        "codec": (w >> 26) & 0xF,
-        "va": ((w >> 30) & 0x3FFFFF) * 4096,
-        "pad": (w >> 52) & 0xFFF,
-    }
+DGTX_HEAD = 512
 
 
 def check_layouts():
-    for fmt, w, h, mips in ((71, 64, 64, 7), (72, 1024, 1024, 11), (83, 1024, 1024, 11), (77, 1024, 1024, 11)):
+    for fmt, elem in ((71, 8), (72, 8), (77, 16), (83, 16), (98, 16), (99, 16)):
         for tile in (4096, 65536):
-            lay = T.Layout(w, h, mips, fmt, tile)
+            lay = T.Layout(256, 256, 9, fmt, tile)
             levels = [
-                bytes((j * 31 + i * 7) % 251 for j in range(lv.across * lv.down * lay.element))
+                bytes((j * 31 + i * 7) % 251 for j in range(lv.across * lv.down * elem))
                 for i, lv in enumerate(lay.levels)
             ]
             raw = lay.tiled(levels)
             assert len(raw) == lay.size
             for i, expected in enumerate(levels):
-                assert lay.untile(i, raw) == expected, (fmt, tile, w, h, i)
+                assert lay.untile(i, raw) == expected, (fmt, tile, i)
 
 
-def check_pool():
-    # ---- stock pool baseline ----
-    stock = B.DEFAULT_POOL_BASE.read_bytes()
-    s_cc = struct.unpack_from("<I", stock, 4)[0]
-    s_rows = list(struct.unpack_from(f"<{s_cc}Q", stock, 16))
-    s_etpf = (s_rows[0] & 0x3FFFFFF) * 256
-    assert s_etpf == 256 and stock[s_etpf:s_etpf + 4] == b"ETPF"
-    s_magic, s_ver, s_n, s_pool = struct.unpack_from("<4sIII", stock, s_etpf)
-    assert (s_magic, s_ver, s_n, s_pool) == (b"ETPF", 634, 1, 16)
-    s_rec = stock[s_etpf + 16:s_etpf + 16 + 16 * s_n]
-    s_keys = list(struct.unpack_from(f"<{s_n}Q", stock, s_etpf + 16 + 16 * s_n))
-    s_vsize, s_chunks, s_descs, s_keys2 = T.parse_pool(stock)
-    assert s_keys2 == s_keys
-    s_fields = [T.descriptor_fields(d) for d in s_descs]
-    stock_key = s_keys[-1]
-    assert stock_key == 0xA55E8BE9366FB118
-
-    expected = {}
-    for logical, final_name in EXPECTED_NAMES.items():
-        key, nh = B.hashes(VISE, final_name)
-        expected[logical] = (key, nh)
-    n_added = len(expected)
-
-    # ---- production pool ----
-    pool = ROOT / "mods" / "ttdb" / "platform.ttpf"
-    data = pool.read_bytes()
-    vsize, chunks, descs, keys = T.parse_pool(data)
-    fields = [T.descriptor_fields(d) for d in descs]
-    row_count = struct.unpack_from("<I", data, 4)[0]
-    assert row_count == s_cc + n_added == 6, "RDS5 row count must be stock rows + added bodies"
-    rows = list(struct.unpack_from(f"<{row_count}Q", data, 16))
-    row0 = rows[0]
-    etpf = (row0 & 0x3FFFFFF) * 256
-    assert etpf == 256 and data[etpf:etpf + 4] == b"ETPF"
-    assert etpf == (24 + (row_count - 1) * 8 + 255) // 256 * 256
-    assert ((row0 >> 26) & 0xF) == 0, "ETPF directory row must be stored (codec 0)"
-    assert ((row0 >> 30) & 0x3FFFFF) == 0, "ETPF directory row must decode at VA 0"
-    assert (row0 >> 52) == 0, "ETPF directory row has no padding"
-
-    magic, ver, n, pool_field = struct.unpack_from("<4sIII", data, etpf)
-    assert magic == b"ETPF" and ver == 634 and n == s_n + n_added == 4
-    assert pool_field == s_pool + 256 * n_added == 16 + 256 * 3 == 784, (
-        f"ETPF header 4th field must be stock + 256 per add, got {pool_field}"
-    )
-    stated = 16 + 32 * n + pool_field
-    row1_off = (rows[1] & 0x3FFFFFF) * 256
-    dir_end = etpf + 16 + 16 * n + 8 * n
-    assert stated <= row1_off - etpf and dir_end <= row1_off, "ETPF directory exceeds its allocation"
-
-    # Stock rows/records/keys stay untouched at their original positions.
-    assert rows[:s_cc - 1] == s_rows[:-1], "stock directory/body chunk rows changed"
-    assert data[etpf + 16:etpf + 16 + 16 * s_n] == s_rec, "stock record bytes changed"
-    assert keys[:s_n] == s_keys, "stock keys changed or reordered"
-    assert keys == sorted(keys), "ETPF keys must be sorted ascending for binary search lookup"
-    assert len(set(keys)) == len(keys), "duplicate texture key"
-    assert all(k > stock_key for k in keys[s_n:]), "added keys must sort after stock last key"
-
-    first_body = rows[1]
-    assert (first_body & 0x3FFFFFF) * 256 == etpf + 4096, "first body must follow the 4 KiB directory"
-    assert ((first_body >> 30) & 0x3FFFFF) * 4096 == 4096, "first body VA must be 4096"
-    assert ((first_body >> 26) & 0xF) == 8, "texture bodies must be zlib chunks"
-    assert fields[0]["base"] == 4096, "first texture allocation must start at VA 4096"
-
-    # Stock texture descriptor/data unchanged and decodable.
-    sf = fields[0]
-    assert sf == s_fields[0], "stock texture descriptor changed"
-    assert sf["width"] == 1024 and sf["height"] == 512 and sf["format"] == 98
-    s_tile = 65536 if (sf["mode"] >> 1 & 0xF) == 0 else 4096
-    s_lay = T.Layout(sf["width"], sf["height"], sf["mips"], sf["format"], s_tile)
-    s_raw = T.raw_allocation_of(s_chunks, s_fields[0]["base"], s_lay.size)
-    f_raw = T.raw_allocation_of(chunks, sf["base"], s_lay.size)
-    assert f_raw == s_raw and len(f_raw) == 524288, "stock texture bytes changed"
-
-    # Sentinel repeats the last body's codec/pad and closes file/virtual size.
-    sw = struct.unpack_from("<Q", data, 8)[0]
-    vsize_hdr = sw & 0x00FFFFFFFFFFFFFF
-    assert vsize_hdr == vsize and sw >> 56 == 22
-    last = row_parts(rows[-1])
-    prev = row_parts(rows[-2])
-    assert last["codec"] == prev["codec"] == 8 and last["pad"] == prev["pad"], "sentinel must repeat last codec/pad"
-    assert last["off"] == len(data), "sentinel file offset must equal file length"
-    assert last["va"] == vsize_hdr and vsize_hdr % 4096 == 0, "sentinel VA must equal header virtual size"
-    pres = [row_parts(w) for w in rows[:-1]]
-    for i in range(1, len(pres)):
-        assert pres[i]["off"] > pres[i - 1]["off"] and pres[i]["va"] > pres[i - 1]["va"], f"row {i} not increasing"
-
-    # Added textures: expected final names/keys, descriptors, tiling, no overlap.
-    added_ranges = []
-    for logical in ("basecolor", "normal", "specular"):
-        key, nh = expected[logical]
-        assert key in keys, (logical, hex(key))
-        i = keys.index(key)
-        assert i >= s_n
-        f = fields[i]
-        tname, _png, fmt, _normal, mode, mips = B.TEXTURES[logical]
-        assert (f["width"], f["height"], f["mips"], f["format"], f["dimension"], f["depth"], f["mode"]) == (
-            1024, 1024, mips, fmt, 1, 1, mode
+def check_dgtex():
+    pool_path = Path(B.DEFAULT_GAME) / B.POOL_REL
+    assert pool_path.is_file(), f"stock template pool not found: {pool_path}"
+    pool = T.read_stock_pool(pool_path, B.POOL_REL)
+    pool_last_key = pool["keys"][-1]
+    for logical, (name, key, nh, fmt) in EXPECTED.items():
+        assert B.hashes(VISE, name) == (key, nh), f"{logical}: name/hash expectations are stale"
+        assert key > pool_last_key, f"{logical}: added key must sort after the pool's last key"
+        path = ROOT / "plugins" / "texswap" / f"{logical}.dgtex"
+        d = path.read_bytes()
+        assert d[:4] == b"DGTX" and len(d) >= DGTX_HEAD
+        version, action, align, hkey = struct.unpack_from("<IIIQ", d, 4)
+        assert (version, action, align, hkey) == (2, 2, 65536, key), (logical, version, action, align, hex(hkey))
+        rec = d[24:40]
+        tkey = B.TEXTURES[logical][6]
+        template = pool["records"][pool["index_of"][tkey]]
+        tinfo = T.descriptor_fields(struct.unpack_from("<III", template))
+        info = T.descriptor_fields(struct.unpack_from("<III", rec))
+        assert (info["width"], info["height"], info["mips"], info["format"], info["dimension"], info["depth"], info["mode"]) == (
+            1024, 1024, 9, fmt, 1, 1, 0
         )
-        assert f["base"] >= s_vsize and f["base"] % 4096 == 0
-        assert (descs[i][2] & 0x1FFFFF) * 4096 == f["base"]
-        tile = 65536 if ((mode >> 1) & 0xF) == 0 else 4096
-        lay = T.Layout(1024, 1024, mips, fmt, tile)
-        raw = T.raw_allocation_of(chunks, f["base"], lay.size)
-        assert len(raw) == lay.size
-        added_ranges.append((f["base"], f["base"] + lay.size))
-    added_ranges.sort()
-    for (a0, a1), (b0, _b1) in zip(added_ranges, added_ranges[1:]):
-        assert a1 <= b0, "added texture allocations overlap"
-    return expected
+        assert info["base"] is None, "dgtex record must have its address cleared"
+        expected_rec = bytearray(template)
+        struct.pack_into("<I", expected_rec, 8, struct.unpack_from("<I", expected_rec, 8)[0] & ~0x1FFFFF)
+        assert rec == bytes(expected_rec), f"{logical}: record does not match stock template"
+        size, npieces = struct.unpack_from("<II", d, 40)
+        pieces = list(struct.unpack_from(f"<{npieces}I", d, 48))
+        plen = struct.unpack_from("<H", d, 176)[0]
+        rel = d[178:178 + plen].decode("ascii")
+        assert rel == B.POOL_REL and 1 <= npieces <= 32
+        assert all(p > 0 and p % 4096 == 0 for p in pieces)
+        assert sum(pieces) == size == len(d) - DGTX_HEAD
+        lay = T.Layout(1024, 1024, 9, fmt, align)
+        assert size == lay.size == 1441792
+        # Decode the largest mip with our BC7 mode-6 decoder and compare with source PNG.
+        raw = d[DGTX_HEAD:]
+        lv0 = lay.untile(0, raw)
+        blocks = np.frombuffer(lv0, dtype=np.uint8).reshape(256, 256, 16)
+        img = np.zeros((1024, 1024, 4))
+        weights = np.array([0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]) / 64.0
+        for y in range(256):
+            for x in range(256):
+                bits = int.from_bytes(blocks[y, x].tobytes(), "little")
+                assert bits & 0x7F == 0x40, "BC7 block is not mode 6"
+                n = 7
+                vals = []
+                for _ in range(8):
+                    vals.append((bits >> n) & 0x7F)
+                    n += 7
+                p0, p1 = (bits >> n) & 1, (bits >> (n + 1)) & 1
+                n += 2
+                c0 = np.array([v * 2 + p0 for v in vals[0::2]], dtype=float)
+                c1 = np.array([v * 2 + p1 for v in vals[1::2]], dtype=float)
+                idx = [(bits >> n) & 7]
+                n += 3
+                for _ in range(15):
+                    idx.append((bits >> n) & 15)
+                    n += 4
+                w = weights[np.array(idx)]
+                img[y * 4:y * 4 + 4, x * 4:x * 4 + 4] = (c0 * (1 - w[:, None]) + c1 * w[:, None]).reshape(4, 4, 4)
+        src = np.asarray(Image.open(B.TEX_DIR / B.TEXTURES[logical][1]).convert("RGBA"), dtype=float)
+        mae = float(np.abs(img - src).mean())
+        assert mae < 3.0, f"{logical}: decoded level 0 differs too much from source (MAE {mae:.2f})"
 
 
-def check_zdr(expected):
+def check_zdr():
     zdr_path = ROOT / "mods" / "stream" / "prop_am_camera_action_01a.zdr"
     data = zdr_path.read_bytes()
     magic, _ver, sys_flags, _gfx = struct.unpack_from("<4I", data, 0)
@@ -170,10 +119,9 @@ def check_zdr(expected):
     for param, logical in B.SLOTS.items():
         asset = recs[param]
         assert zdr.u32(r.sys, asset - 16) == 6
-        key, nh = expected[logical]
+        _name, key, nh, _fmt = EXPECTED[logical]
         assert zdr.u64(r.sys, asset + 8) == key, logical
         assert zdr.u32(r.sys, asset - 8) == nh, logical
-    # geometry uses shader 0 (the patched shader)
     lod0 = dr.lods[0]
     assert lod0 and lod0[0].shaders and lod0[0].shaders[0] == 0
     assert any(g.vertices >= 2169 for g in lod0[0].geometries)
@@ -181,9 +129,9 @@ def check_zdr(expected):
 
 def main():
     check_layouts()
-    expected = check_pool()
-    check_zdr(expected)
-    print("katana PBR self-checks OK: layout roundtrip, stock pool preserved, ETPF header/keys/sentinel, zdr shader slots")
+    check_dgtex()
+    check_zdr()
+    print("katana PBR self-checks OK: layout roundtrip, dgtex template/key/pieces/BC7 decode, zdr shader slots")
 
 
 if __name__ == "__main__":

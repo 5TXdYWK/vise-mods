@@ -1,6 +1,6 @@
 # VI Katana — standalone sword weapon mode for VISE (GTA VI 1.0.2.1)
 
-A katana you can fight with in **GTA VI 1.0.2.1** on VISE. It is a self-contained VISE mod: its own `vi-katana.asi` pose plugin, one Luau script, 54 converted clips across three selectable moveset kits, and a streamed katana prop with a full PBR texture set. It does **not** require or use VI Emotes; it only reuses that project's MIT-licensed pose-override technique (frame-channel retargeting) in a new standalone plugin.
+A katana you can fight with in **GTA VI 1.0.2.1** on VISE. It is a self-contained VISE mod: its own `vi-katana.asi` pose plugin, one Luau script, 54 converted clips across three selectable moveset kits, selectable swing/impact sound sets, and a streamed katana prop with a full PBR texture set. It does **not** require or use VI Emotes; it only reuses that project's MIT-licensed pose-override technique (frame-channel retargeting) in a new standalone plugin.
 
 > **What GTA VI can and cannot do here.** GTA VI keeps weapon definitions in packed data (`CItemInfoManager` / `CWeaponInfo`, weapon metadata, item catalog) and has no native to register a new weapon. No public tool writes a new weapon definition either. So the katana rides the game's own **Machete** weapon spec (`weaponspec_melee_machete_default`, `0xED6E6008`): inventory, weapon wheel, carry slot, melee combos, hit detection, damage, stagger, drops, saves and NPC use are GTA VI's own. On top of it this mod:
 >
@@ -20,10 +20,11 @@ A katana you can fight with in **GTA VI 1.0.2.1** on VISE. It is a self-containe
   - **King of Swords** (8 clips): converted from *King of Swords MCO 1.1*. MCO 4-slot movement banks: neutral `attack1 → attack2 → attack3 → power1`; forward/sprint `… → power2`; left `… → power3`; right `… → power4`; back `… → power5`. Heavy button (**F6**) picks `power1..power5` directly by direction. Runs at half of the adaptive-fit rate (`rate_scale = 0.5`).
   - **For Honor - Centurion (MCO)** (32 clips): converted from *For Honor in Skyrim I Centurion*. Graph-mode MCO chain moveset: normal `attack1 → 2 → 3 → 4 → 5 → 2…` and power `powerattack1 → 7 → 8 → 7…` chains with per-clip WinOpen/WinClose windows, directional overrides (forward `powerattack1` lunge variant; left/right/back looping directional slashes), forward sprint opener, and back-power charged attack (intro → held charge loop → stage 1/2/3 outro). Normal attacks use the normal trigger; heavy/power uses **F6** (keyboard). Hold **F6** on a back-context power start to charge. Runs at half of the adaptive-fit rate (`rate_scale = 0.5`), including charge clips.
 - **Blade tracing (`src/trace_core.hpp`, plugin + controller)**: during each clip's authored strike window the plugin samples four points along the cutting edge of the real prop (`GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS`) and sweeps each previous→current chord with a synchronous shape-test ray, deduped once per target/window. Contacts emit `vi_katana:trace_hit`; the controller optionally applies bonus HP damage (`trace_damage`, default 0 so stock Machete damage is not doubled), optional PTFX names (`TRACE_FX`, off by default), and debug logs. 52/54 clips have windows (charge intro/loop never trace; charge outro traces the charged strike).
+- **Sound effects (`src/sfx_core.hpp`, plugin XAudio2 mixer + `scripts/vi_katana/sounds/`)**: the controller sends `vi_katana:sfx` play events (`name`, `vol`) to the plugin, which mixes up to 24 concurrent one-shot WAV voices through XAudio2 (lazily initialised, format-validated 16-bit PCM 1-2 ch, cached). Swings whoosh on each attack start (normal vs heavy/power/charged-release pools); impacts play when the blade trace lands (`ped` -> flesh pool, vehicle/object/terrain -> world pool) with a fallback on the game's own `PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED` / `...HIT_VEHICLE` resets when tracing is off or missed (deduped within 0.3 s against a trace hit). Five selectable sets plus Off: **Katana (Pentapox)**, **Blade 1H (Immersive Sounds)**, **Blade 2H (Immersive Sounds)**, **Rapier (Pentapox)**, **Spear (Pentapox)**; saved as `sound_set` in settings.
 - **Custom katana prop (`mods/stream/prop_am_camera_action_01a.zdr`)**: katana mesh from *Weapons of the Third-Era* (2,169 triangles, 1.05 m) built as a stock-model replacement for the vanilla action-camera prop with VISE's `stream_prop.py`, using the donor extracted from this game copy. This replaces the add-on `.ztyp` route because VISE 0.7.1's add-on MapTypes request fails on VODKA. Side effect: every action-camera prop in the world shows the katana mesh. The Luau script spawns it with `VISE::_CREATE_OBJECT` and pins it to the right hand.
-- **PBR texture set (`assets/katana/textures/`, runtime pool patch `game_patch/data/ttdb/ui/platform.ttpf`)**: base colour, tangent normal, roughness, metallic, AO, packed ORM and GTA-style spec/gloss (RGB F0, A gloss). The runtime `.zdr` points shader 0 at three 1024×1024 BC textures with 9 mips appended to a patched copy of the stock `ui/platform.ttpf` pool (stock texture preserved at record/key index 0): base colour BC1 sRGB (mode 4 / 4 KiB tiles), normal BC5, and spec/gloss BC3. Appended keys sort strictly after the stock key (`vi_katana_specular`, `vi_katana_basecolor_3`, `vi_katana_normal_5`); the ETPF header's record-size field is grown as `stock_value + 256 * added` (16 → 784), with stock rows/bytes untouched and the sentinel retaining the last body's codec/pad. RDS5 row 0 carries the stored ETPF directory body at file offset 256 (stock pool layout) and texture bodies start at virtual address 4096.
+- **PBR texture set (`assets/katana/textures/`, runtime `.dgtex` files in `plugins/texswap/`)**: base colour, tangent normal, roughness, metallic, AO, packed ORM and GTA-style spec/gloss (RGB F0, A gloss). The runtime `.zdr` points shader 0 at three 1024x1024 BC7 textures with 9 mips (`vi_katana_basecolor_43489`, `vi_katana_normal_134662`, `vi_katana_specular_5044`). They are added at runtime to the stock `data/ttdb/weapons/ttdb_weapons.ttpf` pool by the bundled `texswap.asi` VISE plugin (GPL-3.0, from `extralifemike/gta6-texture-swap`), which serves the extended pool index and new texture data from memory without modifying any game file. Each `.dgtex` uses an existing stock 1024x1024 9-mip BC7 weapons texture as record template; added keys sort strictly after that pool's last key.
 - **VISE menu page**: `Insert` → **Extensions & Custom Menus** → **VI Katana**.
-- **Offline tests**: 73 fake-game checks in `scripts/vi_katana/tests/` (14 files, run through VISE's `vise-mod-test`), `tests/test_v3.exe` for all 54 `.vian` clips (pose/roll/hinge/grounding plus v4 root-motion curves), `tests/test_trace.exe` for blade sweep helpers, and `tools/test_katana_pbr.py` for the pool/prop texture slots.
+- **Offline tests**: 80 fake-game checks in `scripts/vi_katana/tests/` (15 files, run through VISE's `vise-mod-test`), `tests/test_v3.exe` for all 54 `.vian` clips (pose/roll/hinge/grounding plus v4 root-motion curves), `tests/test_trace.exe` for blade sweep helpers, `tests/test_sfx.exe` for WAV parsing/format validation, and `tools/test_katana_pbr.py` + `tools/test_katana_sfx.py` for the texture pool and sound-pack wiring.
 
 ## Install
 
@@ -32,17 +33,19 @@ Requirements: **VISE 0.7.x runner** (built/tested against VISE 0.7.1; needs `vis
 1. Extract `VI-Katana-v1.0.zip` into the VISE root folder: the folder containing `xinput1_4.dll` / `vise_core.dll` (VODKA root, `bin/` on larp-more-better, or the `victory/larp` runner directory). Files land as:
    ```
    plugins/vi-katana.asi
+   plugins/texswap.asi
+   plugins/texswap/{basecolor,normal,specular}.dgtex
    scripts/vi_katana.luau
    scripts/vi_katana/poses/*.vian
+   scripts/vi_katana/sounds/{pentapox,blade1h,blade2h}/*.wav
    mods/stream/prop_am_camera_action_01a.zdr
-   game_patch/data/ttdb/ui/platform.ttpf
    ```
-   Remove old `mods/stream/addon/frost_spirit.zdr` and `.ztyp` files if you installed an earlier build.
-2. **Install the texture-pool patch.** Copy `game_patch/data/ttdb/ui/platform.ttpf` into your GTA VI game folder as `data/ttdb/ui/platform.ttpf`, after backing up the original file (for example `platform.ttpf.vikatana-orig`). The patched pool keeps the stock platform texture and adds the three katana PBR textures. Without this step the prop references texture keys the game does not have.
+   Remove old `mods/stream/addon/frost_spirit.zdr` and `.ztyp` files if you installed an earlier build. If you previously installed the old patched pool, restore `<GTA VI>/data/ttdb/ui/platform.ttpf` from your `platform.ttpf.vikatana-orig` backup; the new texture route does not modify any game file.
+2. **Runner/game folder requirement for `texswap.asi`.** The plugin looks for the game folder at `<runner-parent>/game` (for `C:\Vidya\vodka`, that is `C:\Vidya\game`) and falls back to `C:\Games\Grand Theft Auto VI\game`. If your game folder has another name, create a directory junction `...\game` pointing at it (for example `mklink /J C:\Vidya\game C:\Vidya\GTA6.Xbox.v1.0.2.1-CYBERLEEK`). Its log is written to `plugins/texswap/texswap.log`.
 3. Launch the game through your runner. Check `vise.log` for:
    - `vi-katana: ready (pose pass hooked, fast=1 cloth=1 expr=1, clips=...\scripts\vi_katana\poses\)`
    - `[VI Katana] ready: Katana weapon mode on the Machete slot (standalone VISE plugin)`
-   - after the first tick in gameplay: `[VI Katana] pose plugin ready (vi-katana 1.0.0)`
+   - after the first tick in gameplay: `[VI Katana] pose plugin ready (vi-katana 1.2.0, blade trace)`
    - after pressing F4: `[VI Katana] katana prop attached to SKEL_R_Hand`
    - after the first swing: `[VI Katana] sword moveset active: <clip> (native=... attack=... melee=...)`
    - no `[stream:sync_error]` lines from `frost_spirit.*` (those files are obsolete)
@@ -66,6 +69,7 @@ Requirements: **VISE 0.7.x runner** (built/tested against VISE 0.7.1; needs `vis
 | **Grant Katana once on first load** | Auto-grant runs once; turn off before first launch to leave the Machete untouched. |
 | **Buy Katana ($50)** | Scripted gun-shop storefront: reads wallet / debits $50 / grants the Katana on the Machete carrier, with already-owned, insufficient-funds and failure/refund guards. Updates to `Katana: owned`. |
 | **Moveset kit: …** | Cycles the active animation kit and persists it: **2H Katana** (1/3), **King of Swords** (2/3), **For Honor - Centurion (MCO)** (3/3). Switching stops an active swing safely; the next attack uses the new kit. |
+| **Sound set: …** | Cycles the swing/impact sound set and persists it: **Katana (Pentapox)**, **Blade 1H (Immersive Sounds)**, **Blade 2H (Immersive Sounds)**, **Rapier (Pentapox)**, **Spear (Pentapox)**, **Off (game default only)**. |
 | **Auto-sync attack timing** | Fits each non-charge clip to a typical 0.75 s swing until your own raw control-hold duration is measured, then uses `clip pose time / measured swing`, clamped 0.25–3.0×. Releasing early does not cut the clip short; it auto-finishes. |
 | **Show Katana HUD** | Small bottom-left `KATANA` chip showing the current combo step. |
 | **Show animation debug overlay** | Blue chip above the HUD with active clip, combo step, elapsed/total time, effective rate, slow-mo multiplier, kit label and phase (`LOCKED`/`OPEN`/`RECOVERY`/`CHARGE`); also logs each clip start and blade trace hits. Works with the KATANA chip off. |
@@ -73,7 +77,7 @@ Requirements: **VISE 0.7.x runner** (built/tested against VISE 0.7.1; needs `vis
 | **Trace bonus damage: …** | Cycles optional bonus HP per new ped blade contact: `0 → 5 → 10 → 15 → 25`. Default 0 leaves stock Machete damage untouched (stacks only when raised). |
 | **Show blade trace debug draw** | Draws the live swept blade sample paths (green), current blade edge (yellow), sample ticks and recent hit markers/normals (red for peds, orange for world/vehicles) in the world using `GET_SCREEN_COORD_FROM_WORLD_COORD`. |
 | **Debug slow-mo: …** | Cycles `1x (normal) → 0.5x → 0.25x`; scales pose rate, auto-finish, cancel windows and charge clip timing together for inspecting clips. |
-| **Log Katana status** | Writes active/prop/hidden/pose/combo/slow/debug-overlay/kit/trace/hits/bonus-damage state to `vise.log`. |
+| **Log Katana status** | Writes active/prop/hidden/pose/combo/slow/debug-overlay/kit/sound/swing/impact/trace/hits/bonus-damage state to `vise.log`. |
 
 Settings live in `scripts/.data/vi_katana.json` under the `vi_katana` key (`vise.storage "vi_katana"`).
 
@@ -84,7 +88,7 @@ scripts/vi_katana.luau
  ├─ GET_SELECTED_PED_WEAPON(ped) == Machete 0xED6E6008, on foot, alive
  ├─ VISE::_CREATE_OBJECT(prop_am_camera_action_01a) ─► nearest object of model ─► ATTACH_ENTITY_TO_ENTITY(SKEL_R_Hand)
  │    └─ only after IS_ENTITY_ATTACHED_TO_ENTITY confirms: _SET_PED_WEAPON_ATTACH_POINT_VISIBILITY(ped, 0, false)
- │    └─ prop zdr shader 0 samples base colour / normal / specular from our keys in the patched platform.ttpf
+   prop zdr shader 0 samples base colour / normal / specular from texswap-added pool textures
  ├─ IS_PED_PERFORMING_MELEE_ACTION OR PAD::IS_CONTROL_PRESSED(0, 0x07CE1E61) OR PAD::IS_CONTROL_PRESSED(0, 0xB2F377E8) rising/falling edges
  │    ├─ plus heavy/power edge on F6 (keyboard; gamepad heavy currently unbound)
  │    ├─ classify horizontal velocity vs GET_ENTITY_FORWARD_VECTOR (MOVE_MIN 1.0 m/s; bad/missing data = stationary) + IS_PED_SPRINTING forward
@@ -100,7 +104,7 @@ scripts/vi_katana.luau
       └─ samples the v4 root-motion curve and advances the ped capsule along start facing (SET_ENTITY_COORDS_NO_OFFSET)
 ```
 
-- **Events**: `vi_katana:pose` (`hello`, `play`, `stop`, `rate`), status on `vi_katana:pose_status` (`ready`, `prepared`, `lost`).
+- **Events**: `vi_katana:pose` (`hello`, `play`, `stop`, `rate`), `vi_katana:sfx` (`play` with `name`/`vol`, `stop`), status on `vi_katana:pose_status` (`ready`, `prepared`, `lost`). `ready` reports `version`, `trace`, `sfx`.
 - **Weapon carrier**: Machete chosen over Baseball Bat because its native melee actions and timing are blade-like; all gameplay identity (key, slot, damage, reach, combo logic, hit frames) is the stock Machete.
 - **Timing, lock and blending**: bank kits (`2H Katana`, `King of Swords`) use a flat lock: `CANCEL_FRACTION = 0.70` of the effective span (`cancel_at = start + dur/rate*0.70`); rising edges inside it are ignored (not queued), and a fresh press before auto-finish switches directly to the next bank slot with a 0.14 s pose crossfade. `King of Swords` applies `rate_scale = 0.5` to its adaptive rate. Graph kits (`Centurion`) use the source MCO per-clip window (`WinOpen..WinClose` as fractions of `dur/rate`): presses before open are ignored, presses after close are recovery and finish. Normal and power inputs select the current clip's `next.normal` / `next.power` edge and re-evaluate directional overrides each press. Adaptive timing fits non-charge clips to a 0.75 s default or the measured raw press hold, clamped 0.25–3.0×; charge intro/loop/outro play at authored speed. Releasing only records adaptive timing; the clip auto-finishes at `end_at` (fading out over 0.35 s). All kits reset combo state at clip end for graph kits / after `combo_gap` for bank kits. Hit frames, reach and damage remain the stock Machete's.
 - **Movement conditions**: `read_motion()` uses `GET_ENTITY_SPEED_VECTOR(ped, false)` and `GET_ENTITY_FORWARD_VECTOR(ped)` to classify horizontal velocity relative to facing, dominant axis with ties to forward/back; any missing/invalid native read or zero forward vector falls back to stationary/neutral. `MOVE_MIN = 1.0 m/s`; `IS_PED_SPRINTING` only matters when moving forward. `2H Katana`: neutral `attack_right → attack_left → power`; forward `run_forward_left` + `power_forward`; back `run_back_left/right`; left/right run pairs + `power_left/right`; sprint swaps the first forward slot. `King of Swords`: neutral `attack1 → attack2 → attack3 → power1`; forward/sprint `… → power2`; left `… → power3`; right `… → power4`; back `… → power5`. `Centurion`: neutral/forward normal starts at `attack1`; left/right/back override `attack1..10` with the looping directional clip; power start resolves `powerattack1` to neutral/left/right base, forward lunge variant, or back `chargeintro`; sprinting forward opens with `sprintattack`.
@@ -113,17 +117,19 @@ scripts/vi_katana.luau
 | Path | Purpose |
 | --- | --- |
 | `plugins/vi-katana.asi` | Built standalone pose plugin (source in `src/`) |
-| `src/plugin.cpp`, `src/pose_core.hpp` | Plugin source; frame-override/retarget code adapted from VI Emotes (MIT) |
+| `src/plugin.cpp`, `src/pose_core.hpp`, `src/trace_core.hpp`, `src/sfx_core.hpp` | Plugin source (pose override, blade trace, XAudio2 sound mixer, WAV reader); frame-override/retarget code adapted from VI Emotes (MIT) |
 | `scripts/vi_katana.luau` | Standalone Luau controller (no VI Emotes dependency) |
 | `scripts/vi_katana/poses/` | 54 converted clips: 14 2H, 8 King of Swords, 32 Centurion |
-| `scripts/vi_katana/tests/` | 73 offline fake-game checks (14 files) |
-| `src/trace_core.hpp`, `tests/test_trace.cpp` | Blade trace windows/geometry helpers + unit tests |
+| `scripts/vi_katana/sounds/` | 63 imported WAVs: `pentapox/` (katana, rapier, spear), `blade1h/`, `blade2h/` (swings + impacts) |
+| `scripts/vi_katana/tests/` | 80 offline fake-game checks (15 files) |
+| `tests/test_trace.cpp`, `tests/test_sfx.cpp` | Blade trace helper tests; WAV parser/format tests for the sound pack |
 | `scratch _work/centurion/`, `_work/king_of_swords/`, `_work/root_motion/` | Source extraction, chain/window metadata, converter validation and v4 root curves (not packaged) |
 | `mods/stream/` | Built `prop_am_camera_action_01a.zdr` stock-model replacement (needs `vise-vfs.asi`) |
-| `mods/ttdb/` | Built patched `platform.ttpf` texture pool (install into `<GTA VI>/data/ttdb/ui/`) |
+| `plugins/texswap/` | Built runtime `.dgtex` texture add files (installed to `<runner>/plugins/texswap/`) |
+| `third_party/texswap/` | Prebuilt `texswap.asi` runtime texture-add plugin + its GPL-3.0 LICENSE/NOTICE (not our code) |
 | `assets/katana/` | Katana OBJ/MTL, original diffuse+normal PNG, generated PBR maps (`basecolor`, `normal`, `roughness`, `metallic`, `ao`, `orm`, `specular`), info JSON |
 | `converter/` | Skyrim NIF → OBJ and HKX → `.vian` tools, skeleton JSON, `README.md` with verification detail |
-| `tools/` | `katana_pbr.py`, `ttpf_pool.py`, `build_katana_pbr.py`, `build_katana_prop.py`, `test_katana_pbr.py`, `package_katana.py`, `run_katana_tests.py` |
+| `tools/` | `katana_pbr.py`, `ttpf_pool.py`, `build_katana_pbr.py`, `build_katana_prop.py`, `test_katana_pbr.py`, `import_katana_sfx.py`, `test_katana_sfx.py`, `package_katana.py`, `run_katana_tests.py` |
 | `third_party/vise/` | VISE C++ SDK headers (MIT) used to build the plugin |
 
 ## Build
@@ -132,18 +138,19 @@ scripts/vi_katana.luau
 build\build.cmd                                      # plugins\vi-katana.asi + tests\test_v3.exe (MSVC x64)
 python -I tools\run_katana_tests.py --runner <vise-mod-test.exe> --lib <VISE\scripts\lib> --natives <VISE\profiles\natives.1.0.2.1.json>
 python -I converter\hkx_to_vian.py --xml-dir <2H XMLs> --out scripts\vi_katana\poses
-python -I tools\build_katana_pbr.py --pool-base <GTA VI>\data\ttdb\ui\platform.ttpf.vikatana-orig
+python -I tools\build_katana_pbr.py --game <GTA VI folder>
 python -I tools\test_katana_pbr.py
+python -I tools\test_katana_sfx.py
 python -I tools\package_katana.py                    # dist\VI-Katana-v1.0.zip
 ```
 
-`build_katana_pbr.py` regenerates the PBR maps by default, builds the palette-free prop `.zdr` with VISE's `stream_prop.py` (stock-model replacement; `--addon` opts into a new add-on model), patches shader 0's texture keys, and writes the extended texture pool. It expects the original stock pool backup (`platform.ttpf.vikatana-orig` or another unpatched stock copy), renames added texture keys with `_N` suffixes until they sort after the stock last key, and edits the ETPF header record-size field (`16 + 256 * added`) without moving/recompressing stock records. `build_katana_prop.py` remains as the palette-only fallback builder. The donor files (`Prop_Am_Camera_Action_01a.#dr`, `am_electronics.#typ`) and the stock `platform.ttpf` come from your own game copy and are not redistributed.
+`build_katana_pbr.py` regenerates the PBR maps by default, builds the palette-free prop `.zdr` with VISE's `stream_prop.py` (stock-model replacement; `--addon` opts into a new add-on model), encodes the three maps as BC7, writes `.dgtex` ADD files using stock templates from the game's `data/ttdb/weapons/ttdb_weapons.ttpf`, and patches shader 0's texture keys to the final (possibly `_N`-renamed) names. It reads the stock template pool from `--game` but never writes to it. `build_katana_prop.py` remains as the palette-only fallback builder. The donor files (`Prop_Am_Camera_Action_01a.#dr`, `am_electronics.#typ`) and the stock pools come from your own game copy and are not redistributed.
 
 ## Limits and what needs live tuning
 
 1. **No new weapon identity.** The katana uses the stock Machete key/slot; weapon wheel, inventory card, icon and name still show/read Machete unless separately replaced in game text tables/texture archives. It shares the one native melee carry slot.
 2. **Hit timing, reach, damage are the Machete's.** Only the rendered pose and hand model are replaced. The adaptive rate aligns clip end to measured swing duration, but hit frames and combat logic are stock.
-3. **PBR route uses a patched stock texture pool.** GTA VI drawables reference texture pools (`data/ttdb/*.ttpf`) by 64-bit key. There is no per-mod texture-dictionary hook in VISE 0.7.1, so the build append-only extends a copy of the small stock `ui/platform.ttpf` pool: stock records/keys/bytes stay untouched at index 0, new keys sort after the stock key, the ETPF header record-size field becomes `stock + 256 * added` (784), and the sentinel/last-row codec match stock. It points the action-camera shader 0 at those keys. The runtime `.zdr` uses GTA's legacy PBR-ish shader slots (`DiffuseTex` BC1 sRGB, `BumpTex` BC5, `SpecularTex` BC3 = RGB F0 + A gloss); the full PBR maps (roughness, metallic, AO, ORM) are generated in `assets/katana/textures/` and packed into that spec/gloss texture. Restore `platform.ttpf.vikatana-orig` to undo. A game update replacing `platform.ttpf` also needs the patch re-applied.
+3. **PBR route uses runtime-added pool textures (`texswap.asi` + `.dgtex`).** GTA VI drawables reference texture pools (`data/ttdb/*.ttpf`) by 64-bit key. `texswap.asi` hooks DirectStorage so the game sees the extended `ttdb_weapons.ttpf` index and the three new textures in memory, leaving all game files untouched. The runtime `.zdr` uses GTA's legacy PBR-ish shader slots (`DiffuseTex` BC7 sRGB, `BumpTex` BC7, `SpecularTex` BC7 = RGB F0 + A gloss); the full PBR maps (roughness, metallic, AO, ORM) are generated in `assets/katana/textures/` and packed into that spec/gloss texture. Delete `plugins/texswap.asi` or `plugins/texswap/*.dgtex` to undo.
 4. **Live testing so far and what remains.** Live VODKA 0.7.1 sessions confirmed plugin load, pose handshake, F4 carrier grant, prop attachment, menu registration (after fixing `menu_bridge` sync), and attack playback. Fixed from live feedback/audits: the failed add-on `.ztyp` stream, the missing native melee-action trigger, the grey sword texture pool (RDS5 row 0 ETPF directory descriptor + sorted ETPF keys), and animation retargeting (hand palm roll, finger curl-axis twist, Spine_Root up, elbows baked as RAGE hinges). Still needs live verification/tuning:
    - `HAND_POS` and `HAND_ROT` in `scripts/vi_katana.luau` (bone-local metres/degrees; the sword grip is the prop origin, +Y blade) — currently zero, so the prop sits at the raw right-hand bone origin. A live `hand_diag: right-hand bind frame ...` line was captured (fingers + `L_Hand` in hand-local metres) and is in `vise.log` for grip calibration; hand roll changed ~75° from the old retarget so recheck the attached prop.
    - root motion (`.vian` v4) native path was tested offline only: the plugin now clamps z to the clip-start height and lifts by lost `GET_ENTITY_HEIGHT_ABOVE_GROUND` clearance, but `SET_ENTITY_COORDS_NO_OFFSET` still has no collision sweeps; fast fitted clips (e.g. sprint 3.94 m, charge outros 2.93 m compressed by adaptive fit) can step ~0.28 m/tick and may clip thin obstacles; chaining out of a clip drops its remaining root curve; 2H clips have no source `animmotion` (in-place).
@@ -152,21 +159,21 @@ python -I tools\package_katana.py                    # dist\VI-Katana-v1.0.zip
    - adaptive swing measurement/timing (0.75 s default until raw press hold measured); graph charge clips excluded from adaptive fit;
    - whether the attack/melee controls fire for every melee swing, combo and sprint attack (`native=... attack=... melee=...` diagnostics);
    - `GET_SELECTED_PED_WEAPON` / `_SET_PED_WEAPON_ATTACH_POINT_VISIBILITY` behaviour on your runner;
-   - whether the game samples the append-only extended `platform.ttpf` textures through donor shader 0 (offline OpenRAGE and dgtex decode the 4-texture pool, stock bytes match the backup, and `test_katana_pbr.py` verifies the 784 header field/key/layout; live confirmation pending);
+   - whether the game samples the three `texswap.asi`-added BC7 weapons-pool textures through donor shader 0 (`test_katana_pbr.py` validates the `.dgtex` headers/records/pieces/BC7 decode and `.zdr` slot keys; live confirmation pending), and the exact wording of `plugins/texswap/texswap.log` reads;
    - whether hiding the Machete attach point stays hidden while swinging / aiming in real gameplay.
 5. **First-person, weapon wheel preview and NPC Machete users** still show the stock Machete; the overlay is for the third-person player.
-6. **Audio** is stock Machete/melee audio.
+6. **Audio is layered, not a replacement.** Custom swings/impacts are extra WAVs mixed by the plugin on top of the stock Machete/melee audio (`vise.audio.play` was not used: it is single-voice and would cut off the previous sound). World impact sounds use the generic metal/wood/dirt pools (the shape test gives no surface material), and ped/vehicle fallbacks rely on the stock hit trackers when tracing is off. Live loudness/mix and the XAudio2 path in-game have not been verified yet; an audio init failure logs one `vi-katana: sfx ... failed` warning and leaves the game audio untouched.
 7. **Hook exclusivity**: cannot run at the same time as another plugin that hooks `eval_pose` (including VI Emotes' `vi-emotes-pose.asi`). Remove/disable one.
 8. **Action-camera prop side effect**: replacing `prop_am_camera_action_01a` makes action-camera props placed in the world render as the katana too. Delete `mods/stream/prop_am_camera_action_01a.zdr` to undo. The opt-in `--addon` route avoids this, but needs a VISE/VODKA build whose add-on MapTypesStore request succeeds.
 
 ### Live check so far (VODKA 0.7.1)
 
-`vi-katana.asi` loaded with `pose pass hooked, fast=1 cloth=1 expr=1`; `[VI Katana] ready` and `[VI Katana] pose plugin ready (vi-katana 1.1.0, blade trace)` follow; F4 grants the Machete carrier and the prop attaches with `[VI Katana] katana prop attached to SKEL_R_Hand`. The first converted clips collapsed the skeleton because they stored world-delta rotations with absolute RAGE flags; retargeted absolute-frame clips then exposed hand roll/finger twist/Spine_Root/elbow-hinge errors, now fixed in the converter (`test_v3.exe` **ALL PASS** for all 54 clips including roll invariants and root-motion parser checks). The PBR pool was rebuilt with sorted ETPF keys and the RDS5 row-0 directory descriptor and installed; the menu page is registered after adding `bridge:sync(true)`; the moveset selector, King of Swords kit (0.5× speed) and Centurion graph kit were added afterward. Root-motion capsule translation and Centurion chain/power/charge behavior are ready for the next live playtest.
+`vi-katana.asi` loaded with `pose pass hooked, fast=1 cloth=1 expr=1`; `[VI Katana] ready` and `[VI Katana] pose plugin ready` follow; F4 grants the Machete carrier and the prop attaches with `[VI Katana] katana prop attached to SKEL_R_Hand`. The PBR textures now ship as runtime `.dgtex` add files served by `texswap.asi`; the menu page is registered after adding `bridge:sync(true)`; the moveset selector, King of Swords kit (0.5x speed) and Centurion graph kit were added afterward.
 
 ## Credits and licenses
 
 - **VI Katana plugin/controller/tools** — this project (MIT).
 - **Pose-override technique and `pose_core.hpp`** — adapted from **VI Emotes** by skicarver522 (MIT).
 - **VISE** runtime and SDK headers by letilav0 (MIT); donor-based `stream-prop` tool by its contributors. Pool layout/tiling follows OpenRAGE's GTA VI `.ttpf` reader (`Two-Play/openRAGE`, MIT).
-- **Weapons of the Third-Era** (katana mesh, diffuse/normal/spec-gloss source maps), **2H Katana Attack Animations**, **King of Swords MCO 1.1** and **For Honor in Skyrim I Centurion** (attack clips) — Skyrim Special Edition/LE mod assets supplied by the user; check their Nexus Mods permissions before redistributing.
+- **Weapons of the Third-Era** (katana mesh, diffuse/normal/spec-gloss source maps), **2H Katana Attack Animations**, **King of Swords MCO 1.1** and **For Honor in Skyrim I Centurion** (attack clips), and the swing/impact WAV pack (`SOUNDS_SOUNDS`: Pentapox katana/rapier/spear, Immersive Sounds blade1hand/blade2hand) — Skyrim Special Edition/LE mod assets supplied by the user; check their Nexus Mods permissions before redistributing.
 - GTA VI / Rockstar Games / Take-Two Interactive are trademarks of their respective owners. No game files are included.

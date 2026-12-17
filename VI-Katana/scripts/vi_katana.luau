@@ -359,6 +359,95 @@ local TRACE_FX = {
     ped_effect = "",
 }
 
+-- Swing/impact sound sets --------------------------------------------------------
+-- Custom WAVs imported from the Skyrim sound pack by tools/import_katana_sfx.py
+-- into scripts/vi_katana/sounds/ (paths below are relative to that folder). The
+-- pose plugin mixes them as concurrent one-shot voices on the "vi_katana:sfx"
+-- event; "off" leaves the stock game audio only. Category -> use:
+--   swing = normal attack whoosh, heavy = power/heavy/charged-release whoosh,
+--   flesh = blade contact on a ped, world = blade contact on vehicle/object/terrain.
+local SFX_BLADE1H_SWING = {
+    "blade1h/swing_01.wav", "blade1h/swing_02.wav", "blade1h/swing_03.wav",
+    "blade1h/swing_04.wav", "blade1h/swing_05.wav", "blade1h/swing_06.wav",
+}
+local SFX_BLADE1H_FLESH = {
+    "blade1h/flesh_01.wav", "blade1h/flesh_02.wav", "blade1h/flesh_03.wav", "blade1h/flesh_04.wav",
+    "blade1h/flesh_05.wav", "blade1h/flesh_06.wav", "blade1h/flesh_07.wav", "blade1h/flesh_08.wav",
+    "blade1h/flesh_09.wav", "blade1h/flesh_10.wav", "blade1h/flesh_11.wav",
+}
+local SFX_BLADE1H_WORLD = {
+    "blade1h/world_01.wav", "blade1h/world_02.wav", "blade1h/world_03.wav",
+    "blade1h/world_04.wav", "blade1h/world_05.wav", "blade1h/world_06.wav",
+    "blade1h/world_07.wav", "blade1h/world_08.wav", "blade1h/world_09.wav",
+}
+local SFX_BLADE2H_SWING = {
+    "blade2h/swing_01.wav", "blade2h/swing_02.wav", "blade2h/swing_03.wav", "blade2h/swing_04.wav",
+}
+local SFX_BLADE2H_FLESH = {
+    "blade2h/flesh_01.wav", "blade2h/flesh_02.wav", "blade2h/flesh_03.wav",
+    "blade2h/flesh_04.wav", "blade2h/flesh_05.wav", "blade2h/flesh_06.wav",
+}
+local SFX_BLADE2H_WORLD = { "blade2h/world_01.wav", "blade2h/world_02.wav", "blade2h/world_03.wav" }
+local SFX_KATANA_SWING = {
+    "pentapox/katana_swing_01.wav", "pentapox/katana_swing_02.wav",
+    "pentapox/katana_swing_03.wav", "pentapox/katana_swing_04.wav",
+}
+local SFX_KATANA_SMALL = {
+    "pentapox/katana_small_01.wav", "pentapox/katana_small_02.wav", "pentapox/katana_small_03.wav",
+    "pentapox/katana_small_04.wav", "pentapox/katana_small_05.wav",
+}
+local SFX_RAPIER = {
+    "pentapox/rapier_01.wav", "pentapox/rapier_02.wav", "pentapox/rapier_03.wav",
+    "pentapox/rapier_04.wav", "pentapox/rapier_05.wav",
+}
+local SFX_SPEAR_SWING = {
+    "pentapox/spear_swing_01.wav", "pentapox/spear_swing_02.wav", "pentapox/spear_swing_03.wav",
+    "pentapox/spear_swing_04.wav", "pentapox/spear_swing_05.wav",
+}
+local SFX_SPEAR_FLESH = {
+    "pentapox/spear_flesh_01.wav", "pentapox/spear_flesh_02.wav", "pentapox/spear_flesh_03.wav",
+    "pentapox/spear_flesh_04.wav", "pentapox/spear_flesh_05.wav",
+}
+
+local SOUND_SETS = {
+    {
+        id = "katana",
+        label = "Katana (Pentapox)",
+        swing = SFX_KATANA_SMALL, heavy = SFX_KATANA_SWING,
+        flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
+    },
+    {
+        id = "blade1h",
+        label = "Blade 1H (Immersive Sounds)",
+        swing = SFX_BLADE1H_SWING, heavy = SFX_BLADE1H_SWING,
+        flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
+    },
+    {
+        id = "blade2h",
+        label = "Blade 2H (Immersive Sounds)",
+        swing = SFX_BLADE2H_SWING, heavy = SFX_BLADE2H_SWING,
+        flesh = SFX_BLADE2H_FLESH, world = SFX_BLADE2H_WORLD,
+    },
+    {
+        id = "rapier",
+        label = "Rapier (Pentapox)",
+        swing = SFX_RAPIER, heavy = SFX_RAPIER,
+        flesh = SFX_BLADE1H_FLESH, world = SFX_BLADE1H_WORLD,
+    },
+    {
+        id = "spear",
+        label = "Spear (Pentapox)",
+        swing = SFX_SPEAR_SWING, heavy = SFX_SPEAR_SWING,
+        flesh = SFX_SPEAR_FLESH, world = SFX_BLADE1H_WORLD,
+    },
+    { id = "off", label = "Off (game default only)", swing = {}, heavy = {}, flesh = {}, world = {} },
+}
+local SOUND_SET_BY_ID = {}
+for _, s in ipairs(SOUND_SETS) do
+    SOUND_SET_BY_ID[s.id] = s
+end
+local DEFAULT_SOUND_SET = "katana"
+
 -- Horizontal speed (m/s) above which the directional clips may open. GTA
 -- walking is ~1.5 m/s, so this ignores idle drift and slow nudges while a walk
 -- or run selects its directional attack.
@@ -391,6 +480,7 @@ local DEFAULTS = {
     trace_damage = 0, -- optional bonus HP damage per new blade contact (0 = feedback only; stock Machete keeps damage)
     trace_fx = false, -- optional PTFX burst on blade contacts (needs TRACE_FX asset/effect names)
     trace_debug = false, -- draw the swept blade edge / hit markers in the world
+    sound_set = DEFAULT_SOUND_SET, -- swing/impact sound set id (see SOUND_SETS)
 }
 
 local settings = {}
@@ -409,6 +499,9 @@ do
 end
 if type(settings.moveset_kit) ~= "string" or not KIT_BY_ID[settings.moveset_kit] then
     settings.moveset_kit = DEFAULT_KIT
+end
+if type(settings.sound_set) ~= "string" or not SOUND_SET_BY_ID[settings.sound_set] then
+    settings.sound_set = DEFAULT_SOUND_SET
 end
 local active_kit = KIT_BY_ID[settings.moveset_kit]
 
@@ -1069,6 +1162,110 @@ local S = {
     logged_attack = false,
 }
 
+-- Sound effects (swing whooshes + impact hits) ---------------------------------
+-- The controller picks files from the selected set and sends them to the pose
+-- plugin ("vi_katana:sfx"), which mixes them as concurrent one-shot voices.
+local SFX_EVENT = "vi_katana:sfx"
+
+local sfx = {
+    last_swing = -99.0,
+    last_impact = -99.0,
+    last_trace_hit = -99.0,
+    prev_ped_hit = nil :: number?, -- previous GET_TIME_SINCE_PLAYER_HIT_PED value
+    prev_veh_hit = nil :: number?, -- previous GET_TIME_SINCE_PLAYER_HIT_VEHICLE value
+    swing_sent = 0,
+    impact_sent = 0,
+}
+
+local function sound_set(): any
+    return SOUND_SET_BY_ID[settings.sound_set] or SOUND_SET_BY_ID[DEFAULT_SOUND_SET]
+end
+
+local function sound_set_menu_label(): string
+    return "Sound set: " .. sound_set().label
+end
+
+local function sfx_play(pool: { string }?, vol: number): boolean
+    if type(pool) ~= "table" or #pool == 0 then
+        return false
+    end
+    local name = pool[math.random(1, #pool)]
+    return pcall(vise.events.emit, SFX_EVENT, {
+        cmd = "play",
+        name = name,
+        vol = string.format("%.2f", vol),
+    })
+end
+
+-- Whoosh at the start of a clip: kind "swing" (normal cut) or "heavy"
+-- (power/heavy/charged release); nil = silent (charge wind-up/loop).
+local function sfx_swing(kind: string?)
+    if not kind or not settings.enabled or S.clock - sfx.last_swing < 0.05 then
+        return false
+    end
+    local set = sound_set()
+    local pool = set[kind] or set.swing
+    if type(pool) ~= "table" or #pool == 0 then
+        return false
+    end
+    sfx.last_swing = S.clock
+    sfx.swing_sent += 1
+    return sfx_play(pool, if kind == "heavy" then 0.95 else 0.85)
+end
+
+-- Impact thud/clang: category "flesh" (ped) or "world" (vehicle/object/terrain).
+-- from_trace marks a blade-trace contact so the stock-hit fallback can skip it.
+local function sfx_impact(category: string, from_trace: boolean?)
+    if not settings.enabled then
+        return false
+    end
+    if from_trace then
+        sfx.last_trace_hit = S.clock
+    end
+    if S.clock - sfx.last_impact < 0.03 then
+        return false
+    end
+    local set = sound_set()
+    local pool = set[category] or set.world
+    if type(pool) ~= "table" or #pool == 0 then
+        return false
+    end
+    sfx.last_impact = S.clock
+    sfx.impact_sent += 1
+    return sfx_play(pool, 1.0)
+end
+
+local function sfx_hit_timer(native: string): number?
+    local ok, v = call(native, "i32->i32", 0)
+    if ok and type(v) == "number" and v == v then
+        return v
+    end
+    return nil
+end
+
+-- Fallback impacts from the game's own melee hit trackers (peds / vehicles),
+-- for when the blade trace did not report the contact (trace off or missed).
+-- A reset (timer drops) during or just after a swing means our blade landed.
+local function tick_sfx_stock_hits()
+    local in_swing = S.attack ~= nil or (S.last_attack_end > 0 and S.clock - S.last_attack_end <= 0.4)
+    local ped_t = sfx_hit_timer("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED")
+    if ped_t then
+        if in_swing and ped_t >= 0 and sfx.prev_ped_hit and sfx.prev_ped_hit > 0 and ped_t < sfx.prev_ped_hit
+            and S.clock - sfx.last_trace_hit > 0.30 then
+            sfx_impact("flesh")
+        end
+        sfx.prev_ped_hit = ped_t
+    end
+    local veh_t = sfx_hit_timer("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE")
+    if veh_t then
+        if in_swing and veh_t >= 0 and sfx.prev_veh_hit and sfx.prev_veh_hit > 0 and veh_t < sfx.prev_veh_hit
+            and S.clock - sfx.last_trace_hit > 0.30 then
+            sfx_impact("world")
+        end
+        sfx.prev_veh_hit = veh_t
+    end
+end
+
 local function hide_stock_weapon(ped: string, hide: boolean, clock: number)
     if hide then
         if S.weapon_hidden and S.hidden_on == ped and clock < S.next_hide_t then
@@ -1170,6 +1367,11 @@ local function graph_play(ped: string, clip_id: string, step: number, trigger: s
         released = false,
     }
     S.pose_owned = true
+    local sound_kind: string? = if def.kind == "charge_intro" or def.kind == "charge_loop"
+        then nil
+        elseif trigger == "power" or def.kind == "charge_outro" or def.kind == "power" then "heavy"
+        else "swing"
+    sfx_swing(sound_kind)
     if settings.debug_overlay then
         vise.log(TAG .. string.format(
             "anim %s step=%d rate=%.3fx slow=%s kit=%s",
@@ -1322,6 +1524,7 @@ local function start_attack(ped: string, edge: string?)
         released = false,
     }
     S.pose_owned = true
+    sfx_swing(if heavy or entry.kind == "power" then "heavy" else "swing")
     if settings.debug_overlay then
         vise.log(TAG .. string.format(
             "anim %s step=%d rate=%.3fx slow=%s kit=%s",
@@ -1451,6 +1654,7 @@ vise.events.on(TRACE_HIT, function(msg: any)
     trace.hits += 1
     trace.last = string.format("%s u=%s s=%d v=%.0f", kind, tostring(msg.u or "?"), tonumber(msg.sample) or 0, speed)
     trace.last_t = S.clock
+    sfx_impact(if kind == "ped" then "flesh" else "world", true)
     table.insert(trace.hit_marks, {
         x = x, y = y, z = z,
         nx = tonumber(msg.nx) or 0.0, ny = tonumber(msg.ny) or 0.0, nz = tonumber(msg.nz) or 0.0,
@@ -1705,6 +1909,51 @@ local function cycle_kit()
         announce_kit()
     end
 end
+
+local function sound_set_index(id: string): number
+    for i, s in ipairs(SOUND_SETS) do
+        if s.id == id then
+            return i
+        end
+    end
+    return 0
+end
+
+local function select_sound_set(id: string): boolean
+    local next_set = if type(id) == "string" then SOUND_SET_BY_ID[id] else nil
+    if not next_set then
+        return false
+    end
+    settings.sound_set = next_set.id
+    save_settings()
+    if refresh_labels then
+        refresh_labels()
+    end
+    return true
+end
+
+local function cycle_sound_set()
+    local next_set = SOUND_SETS[(sound_set_index(sound_set().id) % #SOUND_SETS) + 1]
+    if next_set and select_sound_set(next_set.id) then
+        toast(sound_set_menu_label())
+        vise.log(TAG .. "sound set -> " .. next_set.label)
+    end
+end
+
+-- Scripting/test hook for sound-set selection: { cmd = "next" } | { cmd = "select", id = "..." }
+vise.events.on("vi_katana:sound", function(msg: any)
+    if type(msg) ~= "table" then
+        return
+    end
+    if msg.cmd == "next" then
+        cycle_sound_set()
+    elseif msg.cmd == "select" and type(msg.id) == "string" then
+        if select_sound_set(msg.id) then
+            toast(sound_set_menu_label())
+            vise.log(TAG .. "sound set -> " .. sound_set().label)
+        end
+    end
+end)
 
 -- Scripting/test hook for kit selection and runtime kit definitions:
 -- { cmd = "register", def = <kit entry> } | { cmd = "select", id = "..." } | { cmd = "next" }
@@ -2027,6 +2276,7 @@ local function tick(dt: number)
             finish_attack(ped)
         end
     end
+    tick_sfx_stock_hits()
 
     sweep_props(S.clock)
     tick_trace_debug()
@@ -2046,6 +2296,7 @@ refresh_labels = function()
         page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit")
         page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
         page:set_label("moveset_kit", kit_menu_label())
+        page:set_label("sound_set", sound_set_menu_label())
         page:set_label("shop", shop_menu_label())
     end
 end
@@ -2074,6 +2325,9 @@ if MenuBridge then
         end)
         page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graph in Centurion).", function()
             cycle_kit()
+        end)
+        page:add_action("sound_set", sound_set_menu_label(), "Cycles the swing/impact sound set from scripts/vi_katana/sounds: Katana (Pentapox), Blade 1H, Blade 2H, Rapier, Spear, or Off (game default only). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal/wood/dirt). Saved with your settings.", function()
+            cycle_sound_set()
         end)
         page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each sword clip to a typical native swing (or your measured swing), clamped 0.25–3×, so the 2H moveset stays in time and starts its next clip smoothly.", settings.adaptive_rate, function(on: boolean)
             settings.adaptive_rate = on
@@ -2133,7 +2387,7 @@ if MenuBridge then
         end)
         page:add_action("status", "Log Katana status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
-                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s trace=%s trace_draw=%s hits=%d dmg=%d (%s)",
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d (%s)",
                 tostring(S.active),
                 if prop.obj then "attached" else if prop.pending then "spawning" else "none",
                 tostring(S.weapon_hidden),
@@ -2142,6 +2396,9 @@ if MenuBridge then
                 debug_slow_label(settings.debug_slow),
                 tostring(settings.debug_overlay),
                 active_kit.label,
+                sound_set().id,
+                sfx.swing_sent,
+                sfx.impact_sent,
                 if pose.trace then "plugin" else "unsupported",
                 tostring(settings.trace_debug),
                 trace.hits,

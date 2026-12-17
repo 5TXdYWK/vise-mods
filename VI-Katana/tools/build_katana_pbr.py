@@ -1,18 +1,17 @@
-"""Build the PBR katana prop and its texture-pool patch.
+"""Build the PBR katana prop and its runtime texture files (.dgtex).
 
 Pipeline:
   1. tools/katana_pbr.py generates the PBR maps (base colour, normal, ORM, spec/gloss).
   2. VISE stream_prop.py transplants the katana OBJ onto the vanilla action-camera donor
      geometry (default stock-model replacement, no palette).
-  3. The donor shader's DiffuseTex/SpecularTex/BumpTex keys are pointed at three new
-     textures appended to a patched copy of GTA VI's small `ui/platform.ttpf` pool;
-     names get a `_N` suffix when needed so their keys sort after the stock pool's last key.
-  4. The patched pool is written to `mods/ttdb/platform.ttpf` for the game's
-     `data/ttdb/ui/platform.ttpf` (the stock platform texture is preserved inside the pool).
+  3. Each texture becomes a .dgtex ADD file for the texswap VISE plugin, using a stock
+     `ttdb_weapons.ttpf` texture as the record template. Names get a `_N` suffix until
+     their 64-bit key sorts after the target pool's last key.
+  4. The donor shader's DiffuseTex/SpecularTex/BumpTex keys are pointed at those textures.
 
 Outputs:
   mods/stream/prop_am_camera_action_01a.zdr   (or addon/<name>.zdr with --addon)
-  mods/ttdb/platform.ttpf                    (unless --no-pool)
+  plugins/texswap/{basecolor,normal,specular}.dgtex  (unless --no-pool)
 """
 import argparse
 import importlib
@@ -27,7 +26,8 @@ ROOT = HERE.parent
 DEFAULT_VISE = (ROOT / ".." / "VISE").resolve()
 DEFAULT_DONOR_DR = (ROOT / ".." / "_work" / "donor" / "Prop_Am_Camera_Action_01a.#dr").resolve()
 DEFAULT_DONOR_TYP = (ROOT / ".." / "_work" / "donor" / "am_electronics.#typ").resolve()
-DEFAULT_POOL_BASE = Path(r"C:\Vidya\GTA6.Xbox.v1.0.2.1-CYBERLEEK\data\ttdb\ui\platform.ttpf.vikatana-orig")
+DEFAULT_GAME = Path(r"C:\Vidya\GTA6.Xbox.v1.0.2.1-CYBERLEEK")
+POOL_REL = r"data\ttdb\weapons\ttdb_weapons.ttpf"
 DEFAULT_OBJ = ROOT / "assets" / "katana" / "frost_spirit.obj"
 TEX_DIR = ROOT / "assets" / "katana" / "textures"
 
@@ -40,12 +40,13 @@ DIFFUSE_TEX = 0xC8E8C282
 SPECULAR_TEX = 0xC6F46E79
 BUMP_TEX = 0x1E77BF4C
 
-# logical name -> (texture name for hashes, PNG, DXGI format, is normal map, pool surface mode, mips)
-# 1K stock textures use 9 mips; BC1 sRGB uses 4 KiB tiles (mode 4), BC3/BC5 use 64 KiB tiles (mode 0).
+# logical name -> (texture name base, PNG, DXGI format, is normal map, surface mode, mips, template key)
+# All three go into the stock weapons pool as BC7 (sRGB base colour, linear normal/specular+gloss),
+# using existing 1024x1024 9-mip mode-0 stock textures as record templates.
 TEXTURES = {
-    "basecolor": ("vi_katana_basecolor", "frost_spirit_basecolor.png", 72, False, 4, 9),  # BC1_UNORM_SRGB
-    "normal": ("vi_katana_normal", "frost_spirit_normal.png", 83, True, 0, 9),            # BC5_UNORM
-    "specular": ("vi_katana_specular", "frost_spirit_specular.png", 77, False, 0, 9),     # BC3_UNORM (A=gloss)
+    "basecolor": ("vi_katana_basecolor", "frost_spirit_basecolor.png", 99, False, 0, 9, 0x03140D33DFA5D46F),
+    "normal": ("vi_katana_normal", "frost_spirit_normal.png", 98, True, 0, 9, 0x004B7D1C15078F3C),
+    "specular": ("vi_katana_specular", "frost_spirit_specular.png", 98, False, 0, 9, 0x004B7D1C15078F3C),
 }
 SLOTS = {
     DIFFUSE_TEX: "basecolor",
@@ -94,9 +95,9 @@ def main():
     ap.add_argument("--vise", default=str(DEFAULT_VISE), help="VISE repository root (contains scripts/stream-prop)")
     ap.add_argument("--obj", default=str(DEFAULT_OBJ), help="katana OBJ")
     ap.add_argument("--out", default=str(ROOT / "mods" / "stream"), help="stream output folder for the .zdr")
-    ap.add_argument("--pool-out", default=str(ROOT / "mods" / "ttdb" / "platform.ttpf"), help="output patched texture pool")
-    ap.add_argument("--pool-base", default=str(DEFAULT_POOL_BASE), help="original stock ui/platform.ttpf backup to extend")
-    ap.add_argument("--no-pool", action="store_true", help="skip the texture-pool patch (only build the .zdr)")
+    ap.add_argument("--game", default=str(DEFAULT_GAME), help="GTA VI game folder (for the stock template pool)")
+    ap.add_argument("--dgtex-out", default=str(ROOT / "plugins" / "texswap"), help="output folder for .dgtex texture files")
+    ap.add_argument("--no-pool", action="store_true", help="skip writing .dgtex texture files (only build the .zdr)")
     ap.add_argument("--no-regenerate-maps", action="store_true", help="use existing PBR PNGs instead of regenerating them")
     ap.add_argument("--source-m", default=str(katana_pbr.DEFAULT_SOURCE_M), help="Skyrim _m DDS used for detail variation (optional)")
     ap.add_argument("--name", default="frost_spirit")
@@ -117,24 +118,29 @@ def main():
         katana_pbr.build(TEX_DIR, Path(a.source_m) if a.source_m else None)
         print("PBR maps regenerated in", TEX_DIR)
 
-    base_data = None
+    pool = None
     if not a.no_pool:
-        base_path = Path(a.pool_base)
-        if not base_path.is_file():
-            raise SystemExit(f"stock texture pool not found: {base_path} (pass --pool-base, or --no-pool)")
-        base_data = base_path.read_bytes()
-        base_keys = ttpf_pool.parse_pool(base_data)[3]
-        taken = set(base_keys)
-        last_key = base_keys[-1] if base_keys else -1
+        pool_path = Path(a.game) / POOL_REL
+        if not pool_path.is_file():
+            raise SystemExit(f"stock texture pool not found: {pool_path} (pass --game, or --no-pool)")
+        pool = ttpf_pool.read_stock_pool(pool_path, POOL_REL)
+        taken = set(pool["keys"])
+        last_key = pool["keys"][-1] if pool["keys"] else -1
         for logical, spec in TEXTURES.items():
-            base_key, _ = hashes(vise, spec[0])
-            if base_key in taken:
-                raise SystemExit(f"--pool-base already contains katana texture {spec[0]!r}; pass the original stock platform.ttpf backup")
+            tkey = spec[6]
+            if tkey not in pool["index_of"]:
+                raise SystemExit(f"template texture {tkey:016X} for {logical} is not in {POOL_REL}")
+            rec = pool["records"][pool["index_of"][tkey]]
+            info = ttpf_pool.descriptor_fields(struct.unpack_from("<III", rec))
+            want = (1024, 1024, spec[5], spec[2], spec[4], 1, 1)
+            got = (info["width"], info["height"], info["mips"], info["format"], info["mode"], info["dimension"], info["depth"])
+            if got != want:
+                raise SystemExit(f"template {tkey:016X} shape {got} does not match {logical} spec {want}")
     else:
         taken, last_key = set(), -1
 
     tex_specs = {}
-    for logical, (tname, png, fmt, is_normal, mode, mips) in TEXTURES.items():
+    for logical, (tname, png, fmt, is_normal, mode, mips, tkey) in TEXTURES.items():
         n = 0
         while True:
             name = tname if n == 0 else f"{tname}_{n}"
@@ -145,7 +151,7 @@ def main():
         taken.add(key)
         tex_specs[logical] = {
             "name": name, "png": TEX_DIR / png, "format": fmt, "normal": is_normal,
-            "mode": mode, "mips": mips, "key": key, "name_hash": name_hash,
+            "mode": mode, "mips": mips, "key": key, "name_hash": name_hash, "template_key": tkey,
         }
         if not tex_specs[logical]["png"].is_file():
             raise SystemExit(f"missing PBR texture: {tex_specs[logical]['png']}")
@@ -183,19 +189,22 @@ def main():
     print("patched texture slots in", zdr_path)
 
     if not a.no_pool:
-        additions = []
+        dgtex_out = Path(a.dgtex_out)
         for logical in ("basecolor", "normal", "specular"):
             s = tex_specs[logical]
+            rec = pool["records"][pool["index_of"][s["template_key"]]]
             w, h, mips, fmt, mode, raw = ttpf_pool.encode_texture(
                 s["png"], s["format"], mips=s["mips"], normal_map=s["normal"], mode=s["mode"]
             )
-            additions.append({"key": s["key"], "width": w, "height": h, "mips": mips, "format": fmt, "mode": mode, "raw": raw})
-            print(f"texture {s['name']}: key 0x{s['key']:016X}, nameHash 0x{s['name_hash']:08X}, {w}x{h} {mips} mips fmt {fmt} mode {mode}, {len(raw)} B")
-        pool = ttpf_pool.extend_pool(base_data, additions)
-        out_pool = Path(a.pool_out)
-        out_pool.parent.mkdir(parents=True, exist_ok=True)
-        out_pool.write_bytes(pool)
-        print("patched texture pool written:", out_pool, f"({len(pool)} bytes)")
+            tile = 65536 if ((mode >> 1) & 0xF) == 0 else 4096
+            lay = ttpf_pool.Layout(w, h, mips, fmt, tile)
+            if len(raw) != lay.size:
+                raise SystemExit(f"{logical}: encoded size {len(raw)} != layout size {lay.size}")
+            pieces = ttpf_pool.template_pieces(pool, rec, lay.size) or ttpf_pool.level_pieces(lay)
+            out = dgtex_out / f"{logical}.dgtex"
+            ttpf_pool.write_dgtex(out, s["key"], rec, lay.tile, POOL_REL, raw, pieces)
+            print(f"{out}: adds {s['name']} key 0x{s['key']:016X} nameHash 0x{s['name_hash']:08X} "
+                  f"{w}x{h} {mips} mips fmt {fmt} mode {mode} pieces {pieces} ({len(raw)} B)")
 
     if a.addon:
         print(f"add-on mode: set PROP_MODELS = {{ \"{a.name}\" }} in scripts/vi_katana.luau")

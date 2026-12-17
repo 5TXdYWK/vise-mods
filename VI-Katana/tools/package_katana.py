@@ -3,11 +3,15 @@
 Output: dist/VI-Katana-v1.0.zip
 Layout (extract into the VISE root folder: VODKA root, or bin/ on larp-more-better):
     plugins/vi-katana.asi
+    plugins/texswap.asi
+    plugins/texswap/{basecolor,normal,specular}.dgtex + LICENSE/NOTICE
     scripts/vi_katana.luau
     scripts/vi_katana/poses/*.vian
     mods/stream/prop_am_camera_action_01a.zdr
-    game_patch/data/ttdb/ui/platform.ttpf   (copy into the GTA VI game folder, keeping a backup)
     README.md
+
+The three textures are added at runtime to the stock weapons pool by texswap.asi; no game
+file is modified.
 """
 import os
 import zipfile
@@ -47,11 +51,24 @@ def main():
                 p = os.path.join(opt, fn)
                 if fn.endswith(".vian") and os.path.isfile(p):
                     add(zf, p, "scripts/vi_katana/poses/optional/" + fn)
+        # Custom swing/impact WAVs (tools/import_katana_sfx.py) for the plugin's sound mixer.
+        sounds = os.path.join(ROOT, "scripts", "vi_katana", "sounds")
+        if os.path.isdir(sounds):
+            for dp, _dn, files in os.walk(sounds):
+                for fn in sorted(files):
+                    if fn.endswith(".wav"):
+                        p = os.path.join(dp, fn)
+                        add(zf, p, "scripts/vi_katana/sounds/" + os.path.relpath(p, sounds).replace(os.sep, "/"))
         # Stock-model replacement built by tools/build_katana_pbr.py (or build_katana_prop.py).
         for name in ("prop_am_camera_action_01a.zdr",):
             add(zf, os.path.join(ROOT, "mods", "stream", name), "mods/stream/" + name)
-        # Patched small GTA VI texture pool (stock platform texture preserved + 3 katana PBR textures).
-        add(zf, os.path.join(ROOT, "mods", "ttdb", "platform.ttpf"), "game_patch/data/ttdb/ui/platform.ttpf")
+        # Runtime texture add-on (texswap.asi, GPL-3.0) and its generated .dgtex files.
+        ts = os.path.join(ROOT, "third_party", "texswap")
+        add(zf, os.path.join(ts, "texswap.asi"), "plugins/texswap.asi")
+        add(zf, os.path.join(ts, "LICENSE"), "plugins/texswap/LICENSE")
+        add(zf, os.path.join(ts, "NOTICE.md"), "plugins/texswap/NOTICE.md")
+        for name in ("basecolor.dgtex", "normal.dgtex", "specular.dgtex"):
+            add(zf, os.path.join(ROOT, "plugins", "texswap", name), "plugins/texswap/" + name)
         add(zf, os.path.join(ROOT, "README.md"), "README.md")
         add(zf, os.path.join(ROOT, "LICENSE"), "LICENSE")
     print("wrote", ZIP_PATH, os.path.getsize(ZIP_PATH), "bytes")

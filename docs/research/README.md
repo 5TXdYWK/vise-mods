@@ -14,7 +14,7 @@ No game files, extracted game assets, archive dumps or third-party repositories 
 | [animation_integration](research/animation_integration.md) | How the pose-override hook works and how a sword moveset is layered on it. |
 | [weapon_research](weapon_research/REPORT.md) | Full GTA VI 1.0.2.1 weapon definition & firearm animation research. |
 | [shop_research](shop_research/REPORT.md) | Gun shop inventory / item catalog research and options for making the katana purchasable. |
-| [texture_swap_research](texture_swap_research/REPORT.md) | Diagnosis of the grey-texture issue and the `.ttpf` pool + `.zdr` shader fix (`proto/` holds prototype scripts). |
+| [texture_swap_research](texture_swap_research/REPORT.md) | Diagnosis of the grey-texture issue and the `.ttpf` pool + `.zdr` shader fix (`proto/` holds prototype scripts). Production later moved to the runtime `texswap.asi` + `.dgtex` add-on route described in [VI-Katana/README.md](../../VI-Katana/README.md); the report is kept as the original analysis record. |
 | [root_motion](root_motion/INTEGRATION.md) | `.vian` v4 root-motion curves applied to the ped capsule by the plugin; [CENTURION.md](root_motion/CENTURION.md) covers the 32 Centurion clips. Analysis scripts and summaries are in `root_motion/analysis/`. |
 | [centurion/kit](centurion/kit/README.md) | For Honor - Centurion (MCO) archive evaluation, 32-clip table and chain metadata (`kit.luau`, `kit.json`, `chain_selector.luau`, TSVs). Research reference; production code lives in `VI-Katana/`. |
 | [king_of_swords](king_of_swords/REPORT.md) | King of Swords MCO 1.1 archive evaluation and prototype conversion. |

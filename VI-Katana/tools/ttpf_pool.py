@@ -503,10 +503,86 @@ def mip_chain(im: Image.Image, mips: int | None = None):
     return levels
 
 
+def _bc7_mode6_blocks(rgba):
+    """(H, W, 16, 4) float pixels -> (H, W) uint64+16-byte BC7 mode-6 blocks."""
+    import numpy as np
+    px = rgba.astype(np.float32)
+    mean = px.mean(-2, keepdims=True)
+    d = px - mean
+    cov = np.einsum("...ki,...kj->...ij", d, d)
+    v = np.ones(cov.shape[:-1], dtype=np.float32) / 2.0
+    v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    for _ in range(8):
+        v2 = np.einsum("...ij,...j->...i", cov, v)
+        n = np.linalg.norm(v2, axis=-1, keepdims=True)
+        v = np.where(n > 1e-9, v2 / np.maximum(n, 1e-9), v)
+    t = np.einsum("...ki,...i->...k", d, v)
+    lo, hi = t.min(-1)[..., None], t.max(-1)[..., None]
+    e0, e1 = mean[..., 0, :] + v * lo, mean[..., 0, :] + v * hi
+
+    def quant(e):
+        best_err = np.full(e.shape[:-1], np.inf, dtype=np.float32)
+        best_c = np.zeros(e.shape, dtype=np.int64)
+        best_p = np.zeros(e.shape[:-1], dtype=np.int64)
+        for p in (0, 1):
+            c = np.clip(np.rint((e - p) / 2.0), 0, 127).astype(np.int64)
+            err = ((c * 2 + p - e) ** 2).sum(-1)
+            take = err < best_err
+            best_err = np.where(take, err, best_err)
+            best_c = np.where(take[..., None], c, best_c)
+            best_p = np.where(take, p, best_p)
+        return best_c, best_p
+
+    c0, p0 = quant(e0)
+    c1, p1 = quant(e1)
+    v0, v1 = (c0 * 2 + p0[..., None]).astype(np.float32), (c1 * 2 + p1[..., None]).astype(np.float32)
+    w = np.array([0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64], dtype=np.float32) / 64.0
+    idx = np.zeros(px.shape[:-1], dtype=np.int64)
+    best = np.full(px.shape[:-1], np.inf, dtype=np.float32)
+    for k, wk in enumerate(w):
+        col = v0 * (1.0 - wk) + v1 * wk
+        dist = ((px - col[:, :, None, :]) ** 2).sum(-1)
+        take = dist < best
+        best = np.where(take, dist, best)
+        idx = np.where(take, k, idx)
+    flip = idx[..., 0] >= 8
+    c0, c1 = np.where(flip[..., None], c1, c0), np.where(flip[..., None], c0, c1)
+    p0, p1 = np.where(flip, p1, p0), np.where(flip, p0, p1)
+    idx = np.where(flip[..., None], 15 - idx, idx)
+    H, W = idx.shape[:2]
+    out = np.zeros((H, W, 16), dtype=np.uint8)
+    for y in range(H):
+        for x in range(W):
+            bits, n = 1 << 6, 7  # mode 6: six zero bits then a one bit
+            for ch in range(4):
+                for c in (c0, c1):
+                    bits |= int(c[y, x, ch]) << n
+                    n += 7
+            bits |= int(p0[y, x]) << n
+            n += 1
+            bits |= int(p1[y, x]) << n
+            n += 1
+            for k in range(16):
+                width = 3 if k == 0 else 4
+                bits |= int(idx[y, x, k]) << n
+                n += width
+            out[y, x] = np.frombuffer(bits.to_bytes(16, "little"), dtype=np.uint8)
+    return out
+
+
+def _blocks_of(im: Image.Image):
+    import numpy as np
+    a = np.asarray(im.convert("RGBA"), dtype=np.float32)
+    h, w = a.shape[:2]
+    p = np.pad(a, ((0, (-h) % 4), (0, (-w) % 4), (0, 0)), mode="edge")
+    H, W = p.shape[0] // 4, p.shape[1] // 4
+    return p.reshape(H, 4, W, 4, 4).transpose(0, 2, 1, 3, 4).reshape(H, W, 16, 4)
+
+
 def encode_texture(path: Path, fmt: int, mips: int | None = 9, normal_map: bool = False, mode: int = 0):
     """Return (width, height, mips, format, mode, raw_allocation) for a PNG + DXGI BC format.
     GTA VI stock 1K textures use 9 mip levels (down to 4x4); BC1 sRGB uses mode 4
-    (4 KiB tiles) while BC3/BC5 use mode 0 (64 KiB tiles)."""
+    (4 KiB tiles) while BC3/BC5/BC7 use mode 0 (64 KiB tiles)."""
     im = Image.open(path)
     w, h = im.size
     if fmt in (71, 72):
@@ -515,12 +591,14 @@ def encode_texture(path: Path, fmt: int, mips: int | None = 9, normal_map: bool 
         kind = "BC3"
     elif fmt in (83, 84):
         kind = "BC5"
+    elif fmt in (98, 99):
+        kind = "BC7"
     else:
         raise ValueError(f"PNG encoder does not support format {fmt}")
     levels = mip_chain(im, mips)
     payloads = []
     for lv in levels:
-        if normal_map and kind == "BC5":
+        if normal_map and kind in ("BC5", "BC7"):
             # Renormalise the RGB normal after each downsample so the encoded XY stays unit length.
             import numpy as np
             a = np.asarray(lv.convert("RGB"), dtype=np.float32) / 127.5 - 1.0
@@ -528,10 +606,108 @@ def encode_texture(path: Path, fmt: int, mips: int | None = 9, normal_map: bool 
             ln = np.where(ln > 1e-6, ln, 1.0)
             a = a / ln
             lv = Image.fromarray(np.round((a * 0.5 + 0.5) * 255.0).clip(0, 255).astype("uint8"), "RGB")
-        payloads.append(_compress_bc(lv, kind))
+        if kind == "BC7":
+            payloads.append(_bc7_mode6_blocks(_blocks_of(lv)).tobytes())
+        else:
+            payloads.append(_compress_bc(lv, kind))
     tile = 65536 if ((mode >> 1) & 0xF) == 0 else 4096
     layout = Layout(w, h, len(levels), fmt, tile)
     return w, h, len(levels), fmt, mode, layout.tiled(payloads)
+
+
+# ---- runtime texture files (.dgtex) for the texswap VISE plugin -----------------------------
+DGTX_HEAD = 512
+DGTX_VERSION = 2
+DGTX_ADD = 2
+
+
+def read_stock_pool(path: Path, rel: str | None = None):
+    """Read a stock .ttpf pool's header and directory without loading its texture data."""
+    with open(path, "rb") as f:
+        head = f.read(16)
+        if head[:4] != b"RDS5":
+            raise ValueError("not an RDS5 texture pool")
+        cc = struct.unpack_from("<I", head, 4)[0]
+        rows = list(struct.unpack_from(f"<{cc}Q", f.read(cc * 8), 0)) if cc else []
+        etpf = (24 + (cc - 1) * 8 + 255) // 256 * 256
+        f.seek(etpf)
+        hdr = f.read(16)
+        if hdr[:4] != b"ETPF":
+            raise ValueError("pool has no ETPF table")
+        _, version, count, pool_field = struct.unpack_from("<4sIII", hdr)
+        if version != 634:
+            raise ValueError(f"unsupported ETPF version {version}")
+        listed = f.read(count * 24)
+    if len(listed) != count * 24:
+        raise ValueError("pool directory is truncated")
+    records = [listed[i * 16:i * 16 + 16] for i in range(count)]
+    keys = list(struct.unpack_from(f"<{count}Q", listed, count * 16))
+    chunks = []
+    for w, nxt in zip(rows, rows[1:]):
+        off, end = (w & 0x3FFFFFF) * 256, (nxt & 0x3FFFFFF) * 256
+        va, va_end = ((w >> 30) & 0x3FFFFF) * 4096, ((nxt >> 30) & 0x3FFFFF) * 4096
+        chunks.append({
+            "off": off, "end": end, "va": va, "size": va_end - va,
+            "codec": (w >> 26) & 15, "pad": w >> 52,
+        })
+    return {
+        "path": str(path), "rel": rel or Path(path).name, "chunks": chunks,
+        "etpf": etpf, "count": count, "pool_field": pool_field, "records": records,
+        "keys": keys, "index_of": {k: i for i, k in enumerate(keys)},
+    }
+
+
+def template_pieces(pool: dict, record_bytes: bytes, layout_size: int):
+    """Piece sizes for .dgtex: template's own chunk split when it holds only it, else mip-based."""
+    info = descriptor_fields(struct.unpack_from("<III", record_bytes))
+    base = info["base"]
+    if base is not None:
+        hits = [c for c in pool["chunks"] if c["va"] < base + layout_size and c["va"] + c["size"] > base]
+        if (hits and hits[0]["va"] == base and sum(c["size"] for c in hits) == layout_size
+                and len(hits) <= 32 and all(c["size"] % 4096 == 0 for c in hits)):
+            return [c["size"] for c in hits]
+    return None
+
+
+def level_pieces(lay: "Layout") -> list[int]:
+    """Fallback split: small mips in one piece, each large mip in pieces of at most 1 MiB."""
+    big = [lv for lv in lay.levels if not lv.tail]
+    out = []
+    small = lay.size - sum(lv.region for lv in big)
+    if small:
+        out.append(small)
+    for lv in sorted(big, key=lambda x: x.offset):
+        left = lv.region
+        while left:
+            take = min(left, 1 << 20)
+            out.append(take)
+            left -= take
+    return out
+
+
+def write_dgtex(path: Path, key: int, record_bytes: bytes, align: int, pool_rel: str,
+                data: bytes, pieces: list[int]):
+    """Write a DGTX v2 add-texture file for the texswap plugin."""
+    if len(record_bytes) != 16 or len(data) % 4096 or not (1 <= len(pieces) <= 32):
+        raise ValueError("bad .dgtex inputs")
+    if sum(pieces) != len(data) or any(p <= 0 or p % 4096 for p in pieces):
+        raise ValueError("pieces must be 4 KiB multiples summing to the texture data")
+    rel = pool_rel.replace("/", "\\").encode("ascii")
+    if len(rel) > 300:
+        raise ValueError("pool path too long for .dgtex")
+    rec = bytearray(record_bytes)
+    c = struct.unpack_from("<I", rec, 8)[0] & ~0x1FFFFF
+    struct.pack_into("<I", rec, 8, c)
+    head = bytearray(DGTX_HEAD)
+    head[0:4] = b"DGTX"
+    struct.pack_into("<IIIQ", head, 4, DGTX_VERSION, DGTX_ADD, align, key)
+    head[24:40] = rec
+    struct.pack_into("<II", head, 40, len(data), len(pieces))
+    struct.pack_into(f"<{len(pieces)}I", head, 48, *pieces)
+    struct.pack_into("<H", head, 176, len(rel))
+    head[178:178 + len(rel)] = rel
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(bytes(head) + data)
 
 
 def main():
