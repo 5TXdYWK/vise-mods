@@ -134,11 +134,69 @@ static void test_no_tunnel()
         std::printf("  sweep %4.0f deg/tick: %d cases, %d beyond target radius %.2f (closest-arc max gap)\n", deg_per_tick, cases,
                     misses, R);
         CHECK(cases > 0);
-        // with 4 arcs spaced <= 0.22 m in radius, the worst radial gap is ~0.11 m << R: zero misses
+        // with 9 arcs spaced <= 0.103 m in radius, the worst radial gap is ~0.052 m << R: zero misses
         CHECK(misses == 0);
     }
     // and the guard/ricasso (y < 0.20) is excluded: the first sample sits at y >= 0.26 (no hilt hits)
     CHECK(vktrace::kBladeSamples[0][1] >= 0.26f);
+}
+
+// Rigid-motion interpolation between ticks: the arc sweep must reproduce the true rotated
+// position at s=1, stay on the circle mid-tick (unlike the straight chord), and cap subdivision.
+static void test_arc_sweep()
+{
+    using namespace vktrace;
+    CHECK(arc_steps(0.0f) == 1);
+    CHECK(arc_steps(0.05f) == 1);
+    CHECK(arc_steps(0.45f) == 2);  // ~25.8 deg
+    CHECK(arc_steps(1.047f) == 4); // 60 deg
+    CHECK(arc_steps(3.0f) == 4);   // capped
+
+    const float th = 60.0f * 3.14159265358979f / 180.0f;
+    const float c60 = std::cos(th), s60 = std::sin(th);
+    const float c30 = std::cos(th * 0.5f), s30 = std::sin(th * 0.5f);
+    const V3f o0{1.0f, 2.0f, 3.0f};
+    const V3f o1{1.2f, 1.9f, 3.05f};
+    auto rot = [](float x, float y, float c, float s) { return V3f{c * x - s * y, s * x + c * y, 0.0f}; };
+    const RigidFrame fp = frame_from_anchors(o0, vadd(o0, V3f{0.25f, 0.0f, 0.0f}), vadd(o0, V3f{0.0f, 0.25f, 0.0f}));
+    const RigidFrame fc = frame_from_anchors(o1, vadd(o1, rot(0.25f, 0.0f, c60, s60)), vadd(o1, rot(0.0f, 0.25f, c60, s60)));
+    CHECK(fp.valid && fc.valid);
+    const ArcSweep a = arc_between(fp, fc);
+    CHECK(a.valid);
+    CHECK(a.steps == 4);
+    CHECK(std::fabs(a.angle - th) < 1e-4f);
+
+    const V3f local{0.07f, 0.89f, 0.0f}; // blade tip in prop space
+    const V3f p0 = vadd(o0, local);
+    const V3f p1 = vadd(o1, rot(local.x, local.y, c60, s60));
+    const V3f e1 = arc_point(a, p0, 1.0f);
+    CHECK(vlen(vsub(e1, p1)) < 1e-4f); // s=1 lands on the current tick's true position
+
+    const V3f mid = arc_point(a, p0, 0.5f);
+    const V3f true_mid = vadd(vmul(vadd(o0, o1), 0.5f), rot(local.x, local.y, c30, s30));
+    CHECK(vlen(vsub(mid, true_mid)) < 2e-4f); // mid-tick stays on the arc
+    // the old single chord would sit far inside the arc at 60 deg/tick
+    const V3f chord_mid = vmul(vadd(p0, p1), 0.5f);
+    CHECK(vlen(vsub(true_mid, chord_mid)) > 0.05f);
+    CHECK(vlen(vsub(mid, chord_mid)) > 0.05f);
+
+    // every sub-step endpoint is on the arc: 4 sub-chords shrink the sagitta from ~12 cm to ~8 mm
+    V3f prev = p0;
+    for (int k = 1; k <= a.steps; ++k) {
+        const V3f q = arc_point(a, p0, static_cast<float>(k) / static_cast<float>(a.steps));
+        const V3f q_mid = arc_point(a, p0, (static_cast<float>(k) - 0.5f) / static_cast<float>(a.steps));
+        const V3f seg_mid = vmul(vadd(prev, q), 0.5f);
+        CHECK(vlen(vsub(prev, q)) < vlen(vsub(p0, p1)) * 0.35f); // sub-chords are much shorter than the full chord
+        CHECK(vlen(vsub(q_mid, seg_mid)) < 0.012f); // <= 15 deg sub-chords: <= ~8 mm sagitta at the tip
+        if (k == a.steps)
+            CHECK(vlen(vsub(q, p1)) < 1e-4f);
+        prev = q;
+    }
+
+    // invalid frames fall back to one linear segment (still translates with the origin)
+    RigidFrame bad{};
+    const ArcSweep fb = arc_between(bad, fc);
+    CHECK(!fb.valid && fb.steps == 1);
 }
 
 int main()
@@ -148,6 +206,7 @@ int main()
     test_clip_progress();
     test_blade_samples();
     test_no_tunnel();
+    test_arc_sweep();
     if (g_fail == 0)
         std::printf("test_trace: ALL PASS\n");
     else

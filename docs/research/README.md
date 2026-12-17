@@ -20,6 +20,7 @@ No game files, extracted game assets, archive dumps or third-party repositories 
 | [king_of_swords](king_of_swords/REPORT.md) | King of Swords MCO 1.1 archive evaluation and prototype conversion. |
 | [anim_conditions](anim_conditions/REPORT.md) | Movement-conditioned clip selection analysis for the 14 2H Katana clips, with kinematics scripts and outputs. |
 | [blade_trace](blade_trace/REPORT.md) | Real blade-sweep tracing for swing impacts: native shape-test evidence, blade envelope math, per-kit strike windows and hit policy (`tools/`, `windows.json`, evidence outputs). |
+| [gore_research](gore_research/REPORT.md) | Gore / blood mechanics recovered from `GoreVI.asi` and `BrutalFistfightsVI.asi`: damage-pack hashes, blood/bleeding natives, engine byte patches and what VI Katana implements. |
 | [retarget](retarget/metrics_before.txt) | Pose-retarget calibration metrics and helper scripts (`metrics_after.txt` for the improved pass, `cmp_joint_axes.py`, `hand_anatomy.py`, etc.). |
 
 ## Not included

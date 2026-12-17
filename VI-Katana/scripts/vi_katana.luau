@@ -481,10 +481,13 @@ local DEFAULTS = {
     debug_overlay = false, -- draw the animation debug readout and log each clip start
     debug_slow = 1.0, -- debug slow-mo multiplier on the attack playback rate
     moveset_kit = DEFAULT_KIT,
-    blade_trace = true, -- trace the real katana blade during strike windows (needs vi-katana trace support)
-    trace_damage = 0, -- optional bonus HP damage per new blade contact (0 = feedback only; stock Machete keeps damage)
+    blade_trace = true, -- trace the real katana blade across each whole swing (needs vi-katana trace support)
+    trace_hit_damage = 25, -- melee HP applied to a ped per new blade-trace contact (0 = trace deals no damage)
+    trace_damage = 0, -- extra bonus HP stacked on each ped blade contact (0 = none)
     trace_fx = false, -- optional PTFX burst on blade contacts (needs TRACE_FX asset/effect names)
     trace_debug = false, -- draw the swept blade edge / hit markers in the world
+    gore = true, -- blood/injury packs + blood-by-zone + bleeding wound on ped trace hits
+    gore_head_explode = true, -- explode the head when a trace hit is lethal (PED::EXPLODE_PED_HEAD)
     sound_set = DEFAULT_SOUND_SET, -- swing/impact sound set id (see SOUND_SETS)
 }
 
@@ -793,7 +796,99 @@ local trace = {
     debug = nil :: { [string]: any }?,
     hit_marks = {} :: { [string]: any },
     draw_lines = {} :: { { number } },
+    gore_ops = 0, -- gore native calls issued this session (packs + blood + bleeding)
+    head_bursts = 0, -- PED::EXPLODE_PED_HEAD calls issued this session
 }
+
+-- Gore on ped blade hits --------------------------------------------------------
+-- Native gore recipe recovered from BrutalFistfightsVI.asi (it applies the same calls on
+-- unarmed hit stages): PED::APPLY_PED_DAMAGE_PACK layers visible injury/blood on the ped,
+-- PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE adds zoned blood, and the bleeding-wound effect makes
+-- it keep bleeding (first call _SET_BLEEDING_WOUND_EFFECT_ON_PED(ped, 1, 0x5226, 0,0,0,
+-- 0,0,0, intensity), later calls _UPDATE_BLEEDING_WOUND_EFFECT_ON_PED(ped, intensity)).
+-- GoreVI.asi instead byte-patches the engine's dismemberment-chance and limb-mask code; that
+-- is a game-build-specific global patch and is not applied here.
+local GORE_MAX_STAGE = 3
+local GORE_STAGE_RESET = 30.0 -- seconds without a hit before a ped's injury stage resets
+local GORE_BLEED_SECONDS = 30.0
+local GORE_PACK_BASE = 0x8974AC5B -- stage 1 layer (shown as damage 100 / multiplier 1)
+local GORE_PACK_STAGE2 = 0xFA2CAD42 -- stage 2 layer (base + 0x70B800E7)
+local GORE_PACK_STAGE3 = 0x34299488 -- stage 3 layer
+local GORE_PACK_EXTRA2 = 0x69B19F4F -- stage 2 extra (facial/head injury pack, 1.0)
+local GORE_PACK_EXTRA3 = 0xC60948EC -- stage 3 extra (base + 0x3C949C91, 2.0)
+local GORE_BLEED_FLAGS = 1
+local GORE_BLEED_KIND = 0x5226
+
+local gore = {
+    peds = {} :: { [string]: { hits: number, t: number } },
+    bleed = {} :: { [string]: number },
+    next_prune = 0.0,
+}
+
+-- Applies one gore stage to a ped (called once per new ped trace contact with gore on).
+local function gore_apply_ped(target: string, now: number)
+    if now >= gore.next_prune then
+        gore.next_prune = now + 10.0
+        for k, v in pairs(gore.peds) do
+            if now - v.t > GORE_STAGE_RESET then
+                gore.peds[k] = nil
+            end
+        end
+        for k, v in pairs(gore.bleed) do
+            if now > v then
+                gore.bleed[k] = nil
+            end
+        end
+    end
+    local e = gore.peds[target]
+    if not e or now - e.t > GORE_STAGE_RESET then
+        e = { hits = 0, t = now }
+        gore.peds[target] = e
+    end
+    e.hits += 1
+    e.t = now
+    local stage = math.min(e.hits, GORE_MAX_STAGE)
+    local advance = e.hits <= GORE_MAX_STAGE -- layers only tick up on the first N hits
+
+    if advance then
+        local layer = if stage >= 3 then 0.5 else 100.0
+        call("PED::APPLY_PED_DAMAGE_PACK", "h,u32,f32,f32->", target, GORE_PACK_BASE, layer, 1.0)
+        if stage >= 2 then
+            call("PED::APPLY_PED_DAMAGE_PACK", "h,u32,f32,f32->", target, GORE_PACK_STAGE2, layer, 1.0)
+        end
+        if stage >= 3 then
+            call("PED::APPLY_PED_DAMAGE_PACK", "h,u32,f32,f32->", target, GORE_PACK_STAGE3, layer, 1.0)
+        end
+        if stage == 2 then
+            call("PED::APPLY_PED_DAMAGE_PACK", "h,u32,f32,f32->", target, GORE_PACK_EXTRA2, 1.0, 1.0)
+        end
+        if stage >= 3 then
+            call("PED::APPLY_PED_DAMAGE_PACK", "h,u32,f32,f32->", target, GORE_PACK_EXTRA3, 2.0, 1.0)
+        end
+    end
+
+    local blood = if stage == 1 then 0.5 elseif stage == 2 then 0.75 else 1.0
+    call("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", "h,f32,f32,f32,f32->", target, -1.0, blood, 0.0, 1.0)
+
+    local bleed = if stage == 1 then 0.75 else 1.0
+    local until_t = gore.bleed[target]
+    if until_t and now <= until_t then
+        call("PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED", "h,f32->", target, bleed)
+    else
+        call(
+            "PED::_SET_BLEEDING_WOUND_EFFECT_ON_PED",
+            "h,i32,i32,v3,v3,f32->",
+            target,
+            GORE_BLEED_FLAGS,
+            GORE_BLEED_KIND,
+            0.0, 0.0, 0.0,
+            0.0, 0.0, 0.0,
+            bleed
+        )
+    end
+    gore.bleed[target] = now + GORE_BLEED_SECONDS
+    trace.gore_ops += 1
+end
 
 local prop: any = nil -- forward declaration: pose_play reads prop.obj to arm blade tracing
 
@@ -1553,11 +1648,12 @@ end
 -- Blade trace hits ------------------------------------------------------------
 -- The plugin sweeps the blade edge along its real world path inside the armed strike window and
 -- emits one event per new contact. Everything below is value-only native calls (no out-pointers):
---   * ped hit: optional bonus HP damage (settings.trace_damage; PED::APPLY_DAMAGE_TO_PED also
---     drives the game's own hit reaction / blood pipeline). 0 = feedback/log only so stock Machete
---     damage is never doubled.
+--   * ped hit: melee HP damage (settings.trace_hit_damage, default 25) plus optional bonus
+--     (settings.trace_damage) through PED::APPLY_DAMAGE_TO_PED, which drives the game's own
+--     hit reaction / blood pipeline; the debug overlay logs health before -> after.
+--     The plugin emits at most one contact per ped per swing.
 --   * world/vehicle/object: optional PTFX (TRACE_FX names must be filled from in-game testing).
--- Stock Machete damage is left untouched: trace bonus damage stacks only when explicitly enabled.
+-- The stock Machete hit still runs its own damage when the game registers it.
 
 local function trace_ptfx(asset: string, effect: string, x: number, y: number, z: number, scale: number): boolean
     if asset == "" or effect == "" then
@@ -1597,6 +1693,7 @@ vise.events.on(TRACE_HIT, function(msg: any)
     local z = tonumber(msg.z) or 0.0
     local speed = tonumber(msg.speed) or 0.0
     local damage = 0
+    local hp_log = ""
     if kind == "ped" then
         local target = unhex_handle(type(msg.entity) == "string" and msg.entity or "")
         if not target or not exists(target) then
@@ -1609,10 +1706,33 @@ vise.events.on(TRACE_HIT, function(msg: any)
         if okdead and dead == true then
             return
         end
-        damage = math.floor(tonumber(settings.trace_damage) or 0)
+        local melee = math.max(0, math.floor(tonumber(settings.trace_hit_damage) or 0))
+        local bonus = math.max(0, math.floor(tonumber(settings.trace_damage) or 0))
+        damage = melee + bonus
+        local hp_before = nil
         if damage > 0 and S.ped then
+            local okh0, hp0 = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
+            if okh0 and type(hp0) == "number" then
+                hp_before = hp0
+            end
+        end
+        if settings.gore then
+            gore_apply_ped(target, S.clock)
+        end
+        if damage > 0 and S.ped then
+            local burst = settings.gore_head_explode and hp_before ~= nil and hp_before > 0 and hp_before <= damage
+            if burst then
+                call("PED::EXPLODE_PED_HEAD", "h,u32->", target, CARRIER)
+                trace.head_bursts += 1
+            end
             call("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32->", target, damage, 1, S.ped, false, CARRIER)
             trace.damage_dealt += damage
+            local okh1, hp1 = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
+            if hp_before ~= nil and okh1 and type(hp1) == "number" then
+                hp_log = string.format(" hp=%d->%d%s", hp_before, hp1, if burst then " head_burst" else "")
+            elseif burst then
+                hp_log = " head_burst"
+            end
         end
         if settings.trace_fx then
             trace_ptfx(TRACE_FX.ped_asset, TRACE_FX.ped_effect, x, y, z, 1.0)
@@ -1634,20 +1754,21 @@ vise.events.on(TRACE_HIT, function(msg: any)
     end
     if settings.debug_overlay then
         vise.log(TAG .. string.format(
-            "trace hit %s clip=%s sample=%s u=%s speed=%.1f m/s at (%.2f, %.2f, %.2f) bonus_dmg=%d",
+            "trace hit %s clip=%s sample=%s u=%s speed=%.1f m/s at (%.2f, %.2f, %.2f) dmg=%d%s",
             kind,
             tostring(msg.clip or "?"),
             tostring(msg.sample or "?"),
             tostring(msg.u or "?"),
             speed,
             x, y, z,
-            damage
+            damage,
+            hp_log
         ))
     end
 end)
 
--- Tagged blade geometry from the plugin (world points of the 4 edge samples) for
--- the optional debug draw. Projection happens in tick (never in the HUD callback).
+-- Tagged blade geometry from the plugin (world points of every edge sample, currently 9)
+-- for the optional debug draw. Projection happens in tick (never in the HUD callback).
 vise.events.on(TRACE_DEBUG, function(msg: any)
     if type(msg) ~= "table" then
         return
@@ -1656,10 +1777,10 @@ vise.events.on(TRACE_DEBUG, function(msg: any)
         return
     end
     local cur = msg.cur
-    if type(cur) ~= "table" or #cur < 12 then
+    if type(cur) ~= "table" or #cur < 9 or #cur % 3 ~= 0 then
         return
     end
-    local prev = if type(msg.prev) == "table" and #msg.prev >= 12 then msg.prev else cur
+    local prev = if type(msg.prev) == "table" and #msg.prev >= #cur then msg.prev else cur
     trace.debug = {
         clip = tostring(msg.clip or ""),
         u = tonumber(msg.u) or 0.0,
@@ -1712,8 +1833,9 @@ local function tick_trace_debug()
 
     local d = trace.debug
     if d and now - d.at <= 0.30 then
+        local n = math.floor(#d.cur / 3) -- samples per pose (edge points base -> tip)
         local cur, prev = {}, {}
-        for i = 1, 4 do
+        for i = 1, n do
             local o = (i - 1) * 3
             local cx = tonumber(d.cur[o + 1])
             local cy = tonumber(d.cur[o + 2])
@@ -1738,19 +1860,19 @@ local function tick_trace_debug()
         end
         -- swept sample paths (cyan/green)
         if d.has_prev then
-            for i = 1, 4 do
+            for i = 1, n do
                 if prev[i] and cur[i] then
                     seg(prev[i][1], prev[i][2], cur[i][1], cur[i][2], 0.20, 0.95, 0.55, 0.85, 2.0)
                 end
             end
         end
         -- current blade edge polyline (yellow) + sample ticks
-        for i = 1, 3 do
+        for i = 1, n - 1 do
             if cur[i] and cur[i + 1] then
                 seg(cur[i][1], cur[i][2], cur[i + 1][1], cur[i + 1][2], 1.0, 0.85, 0.25, 0.95, 2.5)
             end
         end
-        for i = 1, 4 do
+        for i = 1, n do
             local c = cur[i]
             if c then
                 seg(c[1] - 0.004, c[2], c[1] + 0.004, c[2], 1.0, 0.95, 0.50, 1.0, 1.5)
@@ -2260,6 +2382,9 @@ refresh_labels = function()
         page:set_toggle("debug_overlay", settings.debug_overlay)
         page:set_toggle("blade_trace", settings.blade_trace)
         page:set_toggle("trace_debug", settings.trace_debug)
+        page:set_toggle("gore", settings.gore)
+        page:set_toggle("gore_head_explode", settings.gore_head_explode)
+        page:set_label("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(settings.trace_hit_damage) or 0)) .. " HP per hit")
         page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit")
         page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
         page:set_label("moveset_kit", kit_menu_label())
@@ -2337,7 +2462,32 @@ if MenuBridge then
                 trace_debug_reset()
             end
         end)
-        page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = feedback/log only, stock Machete damage unchanged). Runs alongside stock Machete hits, so keep it low or 0 to avoid double damage.", function()
+        page:add_action("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(settings.trace_hit_damage) or 0)) .. " HP per hit", "Cycles melee HP applied through PED::APPLY_DAMAGE_TO_PED on each new ped contact found by the blade trace (0 = trace deals no damage): 0 -> 10 -> 25 -> 50 -> 100. Default 25; the engine hit reaction/blood pipeline runs. The stock Machete hit can still add its own damage.", function()
+            local steps = { 0, 10, 25, 50, 100 }
+            local cur = math.floor(tonumber(settings.trace_hit_damage) or 0)
+            local nextv = 0
+            for i = 1, #steps do
+                if steps[i] > cur then
+                    nextv = steps[i]
+                    break
+                end
+            end
+            settings.trace_hit_damage = nextv
+            save_settings()
+            refresh_labels()
+            toast("Trace melee damage: " .. tostring(nextv) .. " HP")
+        end)
+        page:add_toggle("gore", "Gore hits: blood, wounds, bleeding", "Applies the recovered BrutalFistfightsVI gore recipe on each ped blade-trace contact: staged PED::APPLY_PED_DAMAGE_PACK injury layers, PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE blood (stage 1/2/3 = 0.5/0.75/1.0) and a 30 s bleeding-wound effect (PED::_SET/_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED). Does not touch stock Machete visuals beyond adding gore.", settings.gore, function(on: boolean)
+            settings.gore = on
+            save_settings()
+            refresh_labels()
+        end)
+        page:add_toggle("gore_head_explode", "Gore head burst on lethal hits", "When a trace hit is lethal (ped health before the hit <= trace melee damage), calls PED::EXPLODE_PED_HEAD(ped, Machete carrier hash) for a gory head burst.", settings.gore_head_explode, function(on: boolean)
+            settings.gore_head_explode = on
+            save_settings()
+            refresh_labels()
+        end)
+        page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(settings.trace_damage) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = none). Added on top of Trace melee damage and stock Machete hits.", function()
             local steps = { 0, 5, 10, 15, 25 }
             local cur = math.floor(tonumber(settings.trace_damage) or 0)
             local nextv = 0
@@ -2354,7 +2504,7 @@ if MenuBridge then
         end)
         page:add_action("status", "Log Katana status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
-                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d (%s)",
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s)",
                 tostring(S.active),
                 if prop.obj then "attached" else if prop.pending then "spawning" else "none",
                 tostring(S.weapon_hidden),
@@ -2370,6 +2520,8 @@ if MenuBridge then
                 tostring(settings.trace_debug),
                 trace.hits,
                 trace.damage_dealt,
+                trace.gore_ops,
+                trace.head_bursts,
                 active_kit.id
             ))
         end)
@@ -2431,7 +2583,7 @@ vise.ui.on_hud(function()
         if trace.last then
             bottom = draw_chip(
                 "BLADE TRACE",
-                string.format("hits %d  bonus dmg %d  last %s", trace.hits, trace.damage_dealt, trace.last),
+                string.format("hits %d  dealt %d  last %s", trace.hits, trace.damage_dealt, trace.last),
                 { 0.86, 0.45, 0.22 },
                 0.94,
                 bottom

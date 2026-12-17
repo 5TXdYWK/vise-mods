@@ -16,6 +16,7 @@ Outputs:
 import argparse
 import importlib
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -27,7 +28,8 @@ DEFAULT_VISE = (ROOT / ".." / "VISE").resolve()
 DEFAULT_DONOR_DR = (ROOT / ".." / "_work" / "donor" / "Prop_Am_Camera_Action_01a.#dr").resolve()
 DEFAULT_DONOR_TYP = (ROOT / ".." / "_work" / "donor" / "am_electronics.#typ").resolve()
 DEFAULT_GAME = Path(r"C:\Vidya\GTA6.Xbox.v1.0.2.1-CYBERLEEK")
-POOL_REL = r"data\ttdb\weapons\ttdb_weapons.ttpf"
+PROPS_POOL_1 = r"data\ttdb\props\ttdb_props_1_3.ttpf"
+PROPS_POOL_2 = r"data\ttdb\props\ttdb_props_2_3.ttpf"
 DEFAULT_OBJ = ROOT / "assets" / "katana" / "frost_spirit.obj"
 TEX_DIR = ROOT / "assets" / "katana" / "textures"
 
@@ -40,13 +42,15 @@ DIFFUSE_TEX = 0xC8E8C282
 SPECULAR_TEX = 0xC6F46E79
 BUMP_TEX = 0x1E77BF4C
 
-# logical name -> (texture name base, PNG, DXGI format, is normal map, surface mode, mips, template key)
-# All three go into the stock weapons pool as BC7 (sRGB base colour, linear normal/specular+gloss),
-# using existing 1024x1024 9-mip mode-0 stock textures as record templates.
+# logical name -> (name base, PNG, DXGI format, is normal map, surface mode, mips, template key, target pool)
+# Use the donor slots' own original stock texture records as templates (exactly like
+# gta6-texture-swap's `make add SEL=IMAGE` default): 256x256, 7 mips, BC1, mode 4 in
+# ttdb_props_1_3 (DiffuseTex/BumpTex) and ttdb_props_2_3 (SpecularTex). Renamed keys must
+# also satisfy the store shard: key & shard_n == shard_i.
 TEXTURES = {
-    "basecolor": ("vi_katana_basecolor", "frost_spirit_basecolor.png", 99, False, 0, 9, 0x03140D33DFA5D46F),
-    "normal": ("vi_katana_normal", "frost_spirit_normal.png", 98, True, 0, 9, 0x004B7D1C15078F3C),
-    "specular": ("vi_katana_specular", "frost_spirit_specular.png", 98, False, 0, 9, 0x004B7D1C15078F3C),
+    "basecolor": ("vi_katana_basecolor", "frost_spirit_basecolor.png", 72, False, 4, 7, 0xE4311782DAE8CAB1, PROPS_POOL_1),
+    "normal": ("vi_katana_normal", "frost_spirit_normal.png", 71, True, 4, 7, 0x4F0E7BD68C5AD561, PROPS_POOL_1),
+    "specular": ("vi_katana_specular", "frost_spirit_specular.png", 71, False, 4, 7, 0xFB9893DAE764618E, PROPS_POOL_2),
 }
 SLOTS = {
     DIFFUSE_TEX: "basecolor",
@@ -117,40 +121,46 @@ def main():
         katana_pbr.build(TEX_DIR, Path(a.source_m) if a.source_m else None)
         print("PBR maps regenerated in", TEX_DIR)
 
-    pool = None
+    pools = {}
     if not a.no_pool:
-        pool_path = Path(a.game) / POOL_REL
-        if not pool_path.is_file():
-            raise SystemExit(f"stock texture pool not found: {pool_path} (pass --game, or --no-pool)")
-        pool = ttpf_pool.read_stock_pool(pool_path, POOL_REL)
-        taken = set(pool["keys"])
-        last_key = pool["keys"][-1] if pool["keys"] else -1
+        for rel in sorted({spec[7] for spec in TEXTURES.values()}):
+            pool_path = Path(a.game) / rel
+            if not pool_path.is_file():
+                raise SystemExit(f"stock texture pool not found: {pool_path} (pass --game, or --no-pool)")
+            pools[rel] = ttpf_pool.read_stock_pool(pool_path, rel)
         for logical, spec in TEXTURES.items():
-            tkey = spec[6]
+            tkey, rel = spec[6], spec[7]
+            pool = pools[rel]
             if tkey not in pool["index_of"]:
-                raise SystemExit(f"template texture {tkey:016X} for {logical} is not in {POOL_REL}")
+                raise SystemExit(f"template texture {tkey:016X} for {logical} is not in {rel}")
             rec = pool["records"][pool["index_of"][tkey]]
             info = ttpf_pool.descriptor_fields(struct.unpack_from("<III", rec))
-            want = (1024, 1024, spec[5], spec[2], spec[4], 1, 1)
+            want = (256, 256, spec[5], spec[2], spec[4], 1, 1)
             got = (info["width"], info["height"], info["mips"], info["format"], info["mode"], info["dimension"], info["depth"])
             if got != want:
                 raise SystemExit(f"template {tkey:016X} shape {got} does not match {logical} spec {want}")
-    else:
-        taken, last_key = set(), -1
+
+    def shard_of(rel):
+        m = re.search(r"_(\d+)_(\d+)\.[^.]+$", Path(rel).name)
+        return (int(m.group(1)), int(m.group(2))) if m else None
 
     tex_specs = {}
-    for logical, (tname, png, fmt, is_normal, mode, mips, tkey) in TEXTURES.items():
+    for logical, (tname, png, fmt, is_normal, mode, mips, tkey, rel) in TEXTURES.items():
+        pool = pools.get(rel)
+        taken = set(pool["keys"]) if pool else set()
+        last_key = pool["keys"][-1] if pool and pool["keys"] else -1
+        shard = shard_of(rel)
         n = 0
         while True:
             name = tname if n == 0 else f"{tname}_{n}"
             key, name_hash = hashes(vise, name)
-            if key > last_key and key not in taken:
+            if key > last_key and key not in taken and (shard is None or (key & shard[1]) == shard[0]):
                 break
             n += 1
-        taken.add(key)
         tex_specs[logical] = {
             "name": name, "png": TEX_DIR / png, "format": fmt, "normal": is_normal,
-            "mode": mode, "mips": mips, "key": key, "name_hash": name_hash, "template_key": tkey,
+            "mode": mode, "mips": mips, "key": key, "name_hash": name_hash,
+            "template_key": tkey, "pool_rel": rel, "pool": pool,
         }
         if not tex_specs[logical]["png"].is_file():
             raise SystemExit(f"missing PBR texture: {tex_specs[logical]['png']}")
@@ -191,9 +201,10 @@ def main():
         dgtex_out = Path(a.dgtex_out)
         for logical in ("basecolor", "normal", "specular"):
             s = tex_specs[logical]
+            pool = s["pool"]
             rec = pool["records"][pool["index_of"][s["template_key"]]]
             w, h, mips, fmt, mode, raw = ttpf_pool.encode_texture(
-                s["png"], s["format"], mips=s["mips"], normal_map=s["normal"], mode=s["mode"]
+                s["png"], s["format"], mips=s["mips"], normal_map=s["normal"], mode=s["mode"], size=(256, 256)
             )
             tile = 65536 if ((mode >> 1) & 0xF) == 0 else 4096
             lay = ttpf_pool.Layout(w, h, mips, fmt, tile)
@@ -201,7 +212,7 @@ def main():
                 raise SystemExit(f"{logical}: encoded size {len(raw)} != layout size {lay.size}")
             pieces = ttpf_pool.template_pieces(pool, rec, lay.size) or ttpf_pool.level_pieces(lay)
             out = dgtex_out / f"{logical}.dgtex"
-            ttpf_pool.write_dgtex(out, s["key"], rec, lay.tile, POOL_REL, raw, pieces)
+            ttpf_pool.write_dgtex(out, s["key"], rec, lay.tile, s["pool_rel"], raw, pieces)
             print(f"{out}: adds {s['name']} key 0x{s['key']:016X} nameHash 0x{s['name_hash']:08X} "
                   f"{w}x{h} {mips} mips fmt {fmt} mode {mode} pieces {pieces} ({len(raw)} B)")
 

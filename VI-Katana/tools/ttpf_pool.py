@@ -579,11 +579,13 @@ def _blocks_of(im: Image.Image):
     return p.reshape(H, 4, W, 4, 4).transpose(0, 2, 1, 3, 4).reshape(H, W, 16, 4)
 
 
-def encode_texture(path: Path, fmt: int, mips: int | None = 9, normal_map: bool = False, mode: int = 0):
+def encode_texture(path: Path, fmt: int, mips: int | None = 9, normal_map: bool = False, mode: int = 0, size=None):
     """Return (width, height, mips, format, mode, raw_allocation) for a PNG + DXGI BC format.
     GTA VI stock 1K textures use 9 mip levels (down to 4x4); BC1 sRGB uses mode 4
     (4 KiB tiles) while BC3/BC5/BC7 use mode 0 (64 KiB tiles)."""
     im = Image.open(path)
+    if size is not None and im.size != tuple(size):
+        im = im.resize(tuple(size), Image.LANCZOS)
     w, h = im.size
     if fmt in (71, 72):
         kind = "BC1"

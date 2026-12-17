@@ -5,14 +5,20 @@
 // time 0 is frame 0, time pose_duration is the last frame). Sweep/blade geometry:
 //
 //   blade local frame (prop model space, metres): grip/origin at 0, blade along +Y, edge +X,
-//   flats +-Z. Sample points sit on the cutting edge polyline measured from
-//   assets/katana/frost_spirit.obj (materials frost_spirit_blade):
-//     y=0.256 x_edge=+0.0173 | y=0.44 x_edge=+0.0244 | y=0.54 x_edge=+0.0313
-//     y=0.64 x_edge=+0.0406 | y=0.738 x_edge=+0.0515 | tip y=0.8925 x=+0.0704
-//   The guard ends at y~0.18 and the blade starts at y~0.17, so the first sample sits at y=0.28
-//   (no hits with the guard / ricasso). Consecutive ticks are swept as straight rays from the
-//   previous world position of each sample to its current world position: the union of those
-//   chords over a swing is a continuous arc at each sample radius (0.28..0.89 m from the grip).
+//   flats +-Z. Sample points sit on the cutting edge polyline measured from the blade mesh
+//   rings of assets/katana/frost_spirit.obj (material frost_spirit_blade, y 0.1706..0.8925):
+//     y=0.28 x=+0.0180 (interpolated just above the guard, which ends at y~0.256)
+//     y=0.3364 x=+0.0193 | y=0.4385 x=+0.0244 | y=0.541 x=+0.0313 | y=0.640 x=+0.0406
+//     y=0.739 x=+0.0515 | y=0.823 x=+0.0624 | y=0.8718 x=+0.0694 | tip y=0.8925 x=+0.0704
+//   The 9 samples span 0.28..0.89 m from the grip with radial gaps <= 0.103 m (was 4 samples,
+//   0.22 m gaps); nothing samples the guard/ricasso below y=0.28.
+//
+//   Between two ticks the prop moves as a rigid body. The plugin also samples three prop
+//   anchors (origin, +X, +Y) each tick, reconstructs the relative rotation/translation from the
+//   previous tick's pose to the current one (ArcSweep) and sweeps each sample's previous->current
+//   path as `steps` chords along that rotation (steps = angle / 16 deg, capped at 4) instead of
+//   one straight chord. This keeps fast swings / low frame rates on the true arc: a 60 deg/tick
+//   chord at r=0.89 m cuts ~12 cm inside the arc, while 4 sub-chords stay within ~8 mm.
 #pragma once
 
 #include <cmath>
@@ -24,14 +30,23 @@
 
 namespace vktrace {
 
-constexpr int kSamples = 4;
+constexpr int kSamples = 9;
 constexpr float kBladeSamples[kSamples][3] = {
-    {0.0180f, 0.2800f, 0.0000f}, // base of cutting edge, above the guard
-    {0.0285f, 0.5000f, 0.0004f}, // lower-mid edge
-    {0.0445f, 0.7000f, 0.0008f}, // upper-mid edge
+    {0.0180f, 0.2800f, 0.0004f}, // just above the guard
+    {0.0193f, 0.3364f, 0.0008f},
+    {0.0244f, 0.4385f, 0.0012f},
+    {0.0313f, 0.5410f, 0.0014f},
+    {0.0406f, 0.6400f, 0.0016f},
+    {0.0515f, 0.7390f, 0.0018f},
+    {0.0624f, 0.8230f, 0.0020f},
+    {0.0694f, 0.8718f, 0.0020f},
     {0.0704f, 0.8925f, 0.0020f}, // tip
 };
 constexpr int kMaxEventsPerWindow = 12;
+
+// Arc sweep subdivision: one chord per ~16 degrees, at most 4 chords per tick.
+constexpr float kArcStepRad = 0.28f;
+constexpr int kArcMaxSteps = 4;
 
 struct alignas(16) Vec3w {
     float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
@@ -79,6 +94,173 @@ inline float clip_progress(float clip_t, uint32_t frames, float fps)
     if (!(dur > 0.0f) || !std::isfinite(clip_t))
         return 0.0f;
     return std::fmax(0.0f, std::fmin(1.0f, clip_t / dur));
+}
+
+// ---- rigid-motion arc sweep between two ticks ----------------------------------------------------
+
+struct V3f {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+inline V3f v3f(float x, float y, float z) { return V3f{x, y, z}; }
+inline V3f vadd(V3f a, V3f b) { return V3f{a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3f vsub(V3f a, V3f b) { return V3f{a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3f vmul(V3f a, float s) { return V3f{a.x * s, a.y * s, a.z * s}; }
+inline float vdot(V3f a, V3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3f vcross(V3f a, V3f b) { return V3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline float vlen(V3f a) { return std::sqrt(vdot(a, a)); }
+inline bool vnorm(V3f a, V3f& out)
+{
+    const float l = vlen(a);
+    if (!(l > 1e-6f) || !std::isfinite(l))
+        return false;
+    out = vmul(a, 1.0f / l);
+    return true;
+}
+
+// Orthonormal prop frame built from three local anchors: origin, a point on local +X, a point on
+// local +Y. All three are sampled in world space via GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS.
+struct RigidFrame {
+    V3f o, ex, ey, ez;
+    bool valid = false;
+};
+
+inline RigidFrame frame_from_anchors(V3f o, V3f px, V3f py)
+{
+    RigidFrame f;
+    f.o = o;
+    if (!vnorm(vsub(px, o), f.ex))
+        return f;
+    const V3f y = vsub(py, o);
+    if (!vnorm(vsub(y, vmul(f.ex, vdot(y, f.ex))), f.ey))
+        return f;
+    f.ez = vcross(f.ex, f.ey);
+    f.valid = true;
+    return f;
+}
+
+// Relative motion from the previous tick's frame to the current one, expressed as a rotation of
+// `angle` radians about the unit world `axis` around the previous origin, plus an origin shift.
+struct ArcSweep {
+    V3f o0, o1;
+    V3f axis;
+    float angle = 0.0f;
+    int steps = 1;
+    bool valid = false;
+};
+
+inline int arc_steps(float angle)
+{
+    if (!(angle > 0.0f) || !std::isfinite(angle))
+        return 1;
+    int n = static_cast<int>(std::ceil(angle / kArcStepRad));
+    if (n < 1)
+        n = 1;
+    if (n > kArcMaxSteps)
+        n = kArcMaxSteps;
+    return n;
+}
+
+inline ArcSweep arc_between(const RigidFrame& fp, const RigidFrame& fc)
+{
+    ArcSweep a;
+    a.o0 = fp.o;
+    a.o1 = fc.o;
+    a.steps = 1;
+    if (!fp.valid || !fc.valid)
+        return a;
+    // R = Fc.R * Fp.R^T maps previous-tick world directions to current-tick world directions.
+    const V3f c[3] = {fc.ex, fc.ey, fc.ez};
+    const V3f p[3] = {fp.ex, fp.ey, fp.ez};
+    float M[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            float s = 0.0f;
+            for (int k = 0; k < 3; ++k) {
+                const float ci = i == 0 ? c[k].x : (i == 1 ? c[k].y : c[k].z);
+                const float pj = j == 0 ? p[k].x : (j == 1 ? p[k].y : p[k].z);
+                s += ci * pj;
+            }
+            M[i][j] = s;
+        }
+    }
+    const float tr = M[0][0] + M[1][1] + M[2][2];
+    float qx, qy, qz, qw;
+    if (tr > 0.0f) {
+        const float s = std::sqrt(tr + 1.0f) * 2.0f;
+        qw = 0.25f * s;
+        qx = (M[2][1] - M[1][2]) / s;
+        qy = (M[0][2] - M[2][0]) / s;
+        qz = (M[1][0] - M[0][1]) / s;
+    } else if (M[0][0] > M[1][1] && M[0][0] > M[2][2]) {
+        const float s = std::sqrt(std::fmax(1e-12f, 1.0f + M[0][0] - M[1][1] - M[2][2])) * 2.0f;
+        qw = (M[2][1] - M[1][2]) / s;
+        qx = 0.25f * s;
+        qy = (M[0][1] + M[1][0]) / s;
+        qz = (M[0][2] + M[2][0]) / s;
+    } else if (M[1][1] > M[2][2]) {
+        const float s = std::sqrt(std::fmax(1e-12f, 1.0f + M[1][1] - M[0][0] - M[2][2])) * 2.0f;
+        qw = (M[0][2] - M[2][0]) / s;
+        qx = (M[0][1] + M[1][0]) / s;
+        qy = 0.25f * s;
+        qz = (M[1][2] + M[2][1]) / s;
+    } else {
+        const float s = std::sqrt(std::fmax(1e-12f, 1.0f + M[2][2] - M[0][0] - M[1][1])) * 2.0f;
+        qw = (M[1][0] - M[0][1]) / s;
+        qx = (M[0][2] + M[2][0]) / s;
+        qy = (M[1][2] + M[2][1]) / s;
+        qz = 0.25f * s;
+    }
+    if (qw < 0.0f) {
+        qx = -qx;
+        qy = -qy;
+        qz = -qz;
+        qw = -qw;
+    }
+    const float qn = std::sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+    if (!(qn > 1e-6f) || !std::isfinite(qn))
+        return a;
+    qx /= qn;
+    qy /= qn;
+    qz /= qn;
+    qw /= qn;
+    a.angle = 2.0f * std::acos(std::fmax(-1.0f, std::fmin(1.0f, qw)));
+    const float sn = std::sqrt(std::fmax(0.0f, 1.0f - qw * qw));
+    if (sn > 1e-5f)
+        a.axis = V3f{qx / sn, qy / sn, qz / sn};
+    else {
+        a.axis = V3f{0.0f, 0.0f, 1.0f};
+        if (a.angle < 1e-5f)
+            a.angle = 0.0f;
+    }
+    a.steps = arc_steps(a.angle);
+    a.valid = true;
+    return a;
+}
+
+// Position of a point rigidly attached to the prop at fraction s in [0,1] of the tick's motion.
+// s=1 reproduces the current-tick world position; s=0 returns p.
+inline V3f arc_point(const ArcSweep& a, V3f p, float s)
+{
+    if (s <= 0.0f)
+        return p;
+    const float shift_t = s;
+    V3f rot = vsub(p, a.o0);
+    if (a.valid && a.angle > 1e-6f) {
+        const float half = a.angle * s * 0.5f;
+        const float sw = std::sin(half), cw = std::cos(half);
+        const V3f qv = vmul(a.axis, sw);
+        const V3f t1 = vcross(qv, rot);
+        const V3f t2 = vcross(qv, t1);
+        rot = vadd(rot, vadd(vmul(t1, 2.0f * cw), vmul(t2, 2.0f)));
+    }
+    return vadd(vadd(a.o0, vmul(vsub(a.o1, a.o0), shift_t)), rot);
+}
+
+inline V3f arc_point_w(const ArcSweep& a, const Vec3w& p, float s)
+{
+    const V3f r = arc_point(a, V3f{p.x, p.y, p.z}, s);
+    return r;
 }
 
 } // namespace vktrace

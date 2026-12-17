@@ -131,6 +131,26 @@ def build(out_dir: Path = TEX, source_m: Path | None = DEFAULT_SOURCE_M) -> dict
     blade, guard, grip = masks["frost_spirit_blade"], masks["frost_spirit_guard"], masks["frost_spirit_grip"]
     metal = np.clip(blade + guard, 0.0, 1.0)
 
+    # The Source atlas is almost monochrome charcoal (mean ~21/255), which reads as flat grey
+    # in game. Keep its engraved detail but relight the materials into readable metal/leather.
+    lum = base_srgb.mean(axis=2)
+    def detail_of(mask):
+        sel = mask > 0.05
+        if not sel.any():
+            return np.zeros_like(lum)
+        lo, hi = np.percentile(lum[sel], [8, 92])
+        return np.clip((lum - lo) / max(float(hi - lo), 1e-4), 0.0, 1.0)
+    d_blade, d_guard, d_grip = detail_of(blade), detail_of(guard), detail_of(grip)
+    def ramp(d, lo, hi):
+        lo, hi = np.array(lo, dtype=np.float32), np.array(hi, dtype=np.float32)
+        return lo + (hi - lo) * d[..., None]
+    base_lin = (
+        blade[..., None] * ramp(d_blade, (0.06, 0.07, 0.09), (0.56, 0.64, 0.74))
+        + guard[..., None] * ramp(d_guard, (0.10, 0.06, 0.025), (0.62, 0.43, 0.12))
+        + grip[..., None] * ramp(d_grip, (0.018, 0.014, 0.012), (0.16, 0.11, 0.075))
+    )
+    base_srgb = linear_to_srgb(base_lin)
+
     m = load_source_m(source_m, size)
     m_norm = np.clip((m - m.min()) / max(1e-6, (m.max() - m.min())), 0.0, 1.0)
     # Source _m highlights engraved details / edges; use them to sharpen those areas.

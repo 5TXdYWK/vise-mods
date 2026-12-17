@@ -20,9 +20,9 @@ import rsc8  # noqa: E402
 import zdr  # noqa: E402
 
 EXPECTED = {
-    "basecolor": ("vi_katana_basecolor_43489", 0xFFFFB0008B4289F4, 0x47858CD4, 99),
-    "normal": ("vi_katana_normal_134662", 0xFFFFA5BAFBFA878E, 0xCF1800A6, 98),
-    "specular": ("vi_katana_specular_5044", 0xFFFF9B8552D5F160, 0x40FDD00A, 98),
+    "basecolor": ("vi_katana_basecolor_5787", 0xFFFD7B4241EA6011, 0x6D13B353, 72),
+    "normal": ("vi_katana_normal_2160", 0xFFFDAAB2D0FB3989, 0x64904EF2, 71),
+    "specular": ("vi_katana_specular_55280", 0xFFFEA29315C416DE, 0x73BF8331, 71),
 }
 DGTX_HEAD = 512
 
@@ -42,25 +42,34 @@ def check_layouts():
 
 
 def check_dgtex():
-    pool_path = Path(B.DEFAULT_GAME) / B.POOL_REL
-    assert pool_path.is_file(), f"stock template pool not found: {pool_path}"
-    pool = T.read_stock_pool(pool_path, B.POOL_REL)
-    pool_last_key = pool["keys"][-1]
+    pools = {}
+    for spec in B.TEXTURES.values():
+        rel = spec[7]
+        if rel not in pools:
+            pool_path = Path(B.DEFAULT_GAME) / rel
+            assert pool_path.is_file(), f"stock template pool not found: {pool_path}"
+            pools[rel] = T.read_stock_pool(pool_path, rel)
     for logical, (name, key, nh, fmt) in EXPECTED.items():
         assert B.hashes(VISE, name) == (key, nh), f"{logical}: name/hash expectations are stale"
-        assert key > pool_last_key, f"{logical}: added key must sort after the pool's last key"
+        rel = B.TEXTURES[logical][7]
+        pool = pools[rel]
+        assert key > pool["keys"][-1], f"{logical}: added key must sort after the pool's last key"
+        import re
+        m = re.search(r"_(\d+)_(\d+)\.[^.]+$", Path(rel).name)
+        if m:
+            assert (key & int(m.group(2))) == int(m.group(1)), f"{logical}: key does not belong to shard {rel}"
         path = ROOT / "plugins" / "texswap" / f"{logical}.dgtex"
         d = path.read_bytes()
         assert d[:4] == b"DGTX" and len(d) >= DGTX_HEAD
         version, action, align, hkey = struct.unpack_from("<IIIQ", d, 4)
-        assert (version, action, align, hkey) == (2, 2, 65536, key), (logical, version, action, align, hex(hkey))
+        assert (version, action, align, hkey) == (2, 2, 4096, key), (logical, version, action, align, hex(hkey))
         rec = d[24:40]
         tkey = B.TEXTURES[logical][6]
         template = pool["records"][pool["index_of"][tkey]]
         tinfo = T.descriptor_fields(struct.unpack_from("<III", template))
         info = T.descriptor_fields(struct.unpack_from("<III", rec))
         assert (info["width"], info["height"], info["mips"], info["format"], info["dimension"], info["depth"], info["mode"]) == (
-            1024, 1024, 9, fmt, 1, 1, 0
+            256, 256, 7, fmt, 1, 1, 4
         )
         assert info["base"] is None, "dgtex record must have its address cleared"
         expected_rec = bytearray(template)
@@ -69,41 +78,19 @@ def check_dgtex():
         size, npieces = struct.unpack_from("<II", d, 40)
         pieces = list(struct.unpack_from(f"<{npieces}I", d, 48))
         plen = struct.unpack_from("<H", d, 176)[0]
-        rel = d[178:178 + plen].decode("ascii")
-        assert rel == B.POOL_REL and 1 <= npieces <= 32
+        rel_dgtex = d[178:178 + plen].decode("ascii")
+        assert rel_dgtex == rel and 1 <= npieces <= 32
         assert all(p > 0 and p % 4096 == 0 for p in pieces)
         assert sum(pieces) == size == len(d) - DGTX_HEAD
-        lay = T.Layout(1024, 1024, 9, fmt, align)
-        assert size == lay.size == 1441792
-        # Decode the largest mip with our BC7 mode-6 decoder and compare with source PNG.
+        lay = T.Layout(256, 256, 7, fmt, align)
+        assert size == lay.size == 45056
+        # Decode the largest mip (BC1) and compare RGB with the resized source PNG.
         raw = d[DGTX_HEAD:]
         lv0 = lay.untile(0, raw)
-        blocks = np.frombuffer(lv0, dtype=np.uint8).reshape(256, 256, 16)
-        img = np.zeros((1024, 1024, 4))
-        weights = np.array([0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]) / 64.0
-        for y in range(256):
-            for x in range(256):
-                bits = int.from_bytes(blocks[y, x].tobytes(), "little")
-                assert bits & 0x7F == 0x40, "BC7 block is not mode 6"
-                n = 7
-                vals = []
-                for _ in range(8):
-                    vals.append((bits >> n) & 0x7F)
-                    n += 7
-                p0, p1 = (bits >> n) & 1, (bits >> (n + 1)) & 1
-                n += 2
-                c0 = np.array([v * 2 + p0 for v in vals[0::2]], dtype=float)
-                c1 = np.array([v * 2 + p1 for v in vals[1::2]], dtype=float)
-                idx = [(bits >> n) & 7]
-                n += 3
-                for _ in range(15):
-                    idx.append((bits >> n) & 15)
-                    n += 4
-                w = weights[np.array(idx)]
-                img[y * 4:y * 4 + 4, x * 4:x * 4 + 4] = (c0 * (1 - w[:, None]) + c1 * w[:, None]).reshape(4, 4, 4)
-        src = np.asarray(Image.open(B.TEX_DIR / B.TEXTURES[logical][1]).convert("RGBA"), dtype=float)
+        img = np.asarray(Image.frombuffer("RGBA", (256, 256), lv0, "bcn", 1).convert("RGB"), dtype=float)
+        src = np.asarray(Image.open(B.TEX_DIR / B.TEXTURES[logical][1]).convert("RGB").resize((256, 256), Image.LANCZOS), dtype=float)
         mae = float(np.abs(img - src).mean())
-        assert mae < 3.0, f"{logical}: decoded level 0 differs too much from source (MAE {mae:.2f})"
+        assert mae < 24.0, f"{logical}: decoded level 0 differs too much from source (MAE {mae:.2f})"
 
 
 def check_zdr():

@@ -80,14 +80,28 @@ T.test("smoke: prop attaches and an attack play arms a full-swing blade-trace wi
     T.wait(SWING_WAIT)
 end)
 
-T.test("trace hit for the current swing with bonus damage off does not call APPLY_DAMAGE_TO_PED", function()
+T.test("ped trace hit applies trace melee damage (default 25) and world hit applies none", function()
     equip_defaults(CARRIER)
     local m = swing()
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
+    T.fake_seq("ENTITY::GET_ENTITY_HEALTH", "i32", { 100, 75 })
+    local dmg = "PED::APPLY_DAMAGE_TO_PED"
+    local sig = "h,i32,i32,h,b,u32"
+    local before = #T.calls(dmg, sig)
+    local hp_before = #T.calls("ENTITY::GET_ENTITY_HEALTH", "h")
     vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
-    T.equal(#T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32"), 0, "no damage when trace_damage = 0")
+    local calls = T.calls(dmg, sig)
+    T.equal(#calls, before + 1, "ped trace hit should apply damage once")
+    local c = calls[before + 1]
+    T.equal(c[2], 25, "default trace melee damage = 25")
+    T.equal(c[3], 1, "flags = 1")
+    T.equal(c[5], false, "instigator flag false")
+    T.equal(c[6], CARRIER, "carrier weapon hash")
+    T.equal(#T.calls("ENTITY::GET_ENTITY_HEALTH", "h"), hp_before + 2, "health read before and after for the log")
     vise.events.emit("vi_katana:trace_hit", hit_payload(m, "world"))
+    T.equal(#T.calls(dmg, sig), before + 1, "world hit never applies ped damage")
     T.equal(#T.calls("GRAPHICS::_TRIGGER_PARTICLE_FX_NON_LOOPED_AT_COORD", "u32,v3,v3,f32,b,b,b,b,i32->u32"), 0, "no PTFX when trace_fx = false")
+    T.unfake("ENTITY::GET_ENTITY_HEALTH")
     T.wait(SWING_WAIT)
 end)
 
@@ -134,7 +148,7 @@ T.test("KOS and Centurion kits arm whole-swing trace; charge intro/loop never tr
     T.wait(60)
 end)
 
-T.test("bonus damage on trace hit (trace_damage = 7), stale swings ignored, ped probe logged", function()
+T.test("trace hit deals melee + bonus damage (25 + trace_damage 7 = 32), stale swings ignored, ped probe logged", function()
     T.storage_seed("vi_katana", { vi_katana = {
         enabled = true, auto_grant = true, granted = true, show_hud = false,
         adaptive_rate = true, attack_rate = 1.0, combo_gap = 0.85,
@@ -151,25 +165,149 @@ T.test("bonus damage on trace hit (trace_damage = 7), stale swings ignored, ped 
     T.equal(m.clip, "katana_attack_right")
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
 
+    local dmg = "PED::APPLY_DAMAGE_TO_PED"
+    local sig = "h,i32,i32,h,b,u32"
+    local before = #T.calls(dmg, sig)
     vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
-    local calls = T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32")
-    T.equal(#calls, 1, "one bonus-damage call per trace hit")
-    T.equal(calls[1][2], 7, "bonus damage amount")
-    T.equal(calls[1][3], 1, "flags = 1")
-    T.equal(calls[1][5], false, "instigator flag false")
-    T.equal(calls[1][6], CARRIER, "carrier weapon hash")
+    local calls = T.calls(dmg, sig)
+    T.equal(#calls, before + 1, "one damage call per trace hit")
+    local c = calls[before + 1]
+    T.equal(c[2], 32, "melee 25 + bonus 7 = 32 damage")
+    T.equal(c[3], 1, "flags = 1")
+    T.equal(c[5], false, "instigator flag false")
+    T.equal(c[6], CARRIER, "carrier weapon hash")
     T.truthy(T.log_count("trace hit ped clip=katana_attack_right") >= 1, "debug overlay logs the hit")
 
     -- a hit event from an older swing (stale token) is ignored
     local stale = hit_payload(m, "ped", TARGET_HEX)
     stale.swing = "999999"
     vise.events.emit("vi_katana:trace_hit", stale)
-    T.equal(#T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32"), 1, "stale swing token ignored")
+    T.equal(#T.calls(dmg, sig), before + 1, "stale swing token ignored")
 
     -- world hit never applies ped damage
     vise.events.emit("vi_katana:trace_hit", hit_payload(m, "world"))
-    T.equal(#T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32"), 1, "world hit does not damage")
+    T.equal(#T.calls(dmg, sig), before + 1, "world hit does not damage")
     T.truthy(T.log_count("trace hit world clip=katana_attack_right") >= 1, "world hit logged")
+    T.wait(SWING_WAIT)
+end)
+
+T.test("ped trace hit applies staged gore (damage packs, blood by zone, bleeding wound)", function()
+    T.storage_seed("vi_katana", { vi_katana = {
+        enabled = true, auto_grant = true, granted = true, show_hud = false,
+        adaptive_rate = true, attack_rate = 1.0, combo_gap = 0.85,
+        debug_overlay = false, debug_slow = 1.0, moveset_kit = "katana_2h",
+        blade_trace = true, trace_hit_damage = 25, trace_damage = 0, trace_fx = false,
+        gore = true, gore_head_explode = true,
+    } })
+    local nrel = T.reload()
+    T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
+    table.clear(sent)
+    equip_defaults(CARRIER)
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.3.0", trace = "1" })
+    T.wait(450)
+    local m = swing()
+    T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
+    T.fake("ENTITY::GET_ENTITY_HEALTH", "i32", 200)
+    local pack_sig = "h,u32,f32,f32"
+    local zone_sig = "h,f32,f32,f32,f32"
+    local p0 = #T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    local z0 = #T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig)
+    local s0 = #T.calls("PED::_SET_BLEEDING_WOUND_EFFECT_ON_PED", "h,i32,i32,v3,v3,f32")
+    local u0 = #T.calls("PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED", "h,f32")
+
+    -- hit 1: base layer 0x8974AC5B at 100/1.0, zoned blood 0.5, bleeding set at 0.75
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
+    local packs = T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    T.equal(#packs, p0 + 1, "stage 1 applies one injury pack")
+    T.equal(packs[p0 + 1][2], 0x8974AC5B, "stage 1 pack hash")
+    T.equal(packs[p0 + 1][3], 100.0, "stage 1 pack damage scale 100")
+    T.equal(packs[p0 + 1][4], 1.0, "pack multiplier 1.0")
+    local zone = T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig)
+    T.equal(#zone, z0 + 1, "zoned blood called once")
+    T.equal(zone[z0 + 1][2], -1.0, "zone = -1 (all/auto)")
+    T.equal(zone[z0 + 1][3], 0.5, "stage 1 blood intensity 0.5")
+    T.equal(zone[z0 + 1][4], 0.0, "blood arg 3 = 0")
+    T.equal(zone[z0 + 1][5], 1.0, "blood arg 4 = 1")
+    local setc = T.calls("PED::_SET_BLEEDING_WOUND_EFFECT_ON_PED", "h,i32,i32,v3,v3,f32")
+    T.equal(#setc, s0 + 1, "bleeding wound started on first hit")
+    T.equal(setc[s0 + 1][2], 1, "bleeding flags = 1")
+    T.equal(setc[s0 + 1][3], 0x5226, "bleeding kind = 0x5226")
+    T.equal(setc[s0 + 1][4].x, 0.0, "bleeding v3 A x = 0")
+    T.equal(setc[s0 + 1][5].z, 0.0, "bleeding v3 B z = 0")
+    T.equal(setc[s0 + 1][6], 0.75, "bleeding intensity 0.75 at stage 1")
+    local upd = T.calls("PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED", "h,f32")
+    T.equal(#upd, u0, "no update call on first hit")
+
+    -- hit 2: stage 2 adds base + stage2 + extra2 layers, blood 0.75, updates bleeding at 1.0
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
+    packs = T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    T.equal(#packs, p0 + 4, "stage 2 adds 3 packs (total 4)")
+    T.equal(packs[p0 + 2][2], 0x8974AC5B, "stage 2 re-applies base pack")
+    T.equal(packs[p0 + 3][2], 0xFA2CAD42, "stage 2 pack hash")
+    T.equal(packs[p0 + 4][2], 0x69B19F4F, "stage 2 extra pack hash")
+    T.equal(packs[p0 + 4][3], 1.0, "stage 2 extra intensity 1.0")
+    zone = T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig)
+    T.equal(zone[z0 + 2][3], 0.75, "stage 2 blood intensity 0.75")
+    upd = T.calls("PED::_UPDATE_BLEEDING_WOUND_EFFECT_ON_PED", "h,f32")
+    T.equal(#upd, u0 + 1, "bleeding updated on later hits")
+    T.equal(upd[u0 + 1][2], 1.0, "bleeding intensity 1.0 after stage 1")
+    T.equal(#T.calls("PED::_SET_BLEEDING_WOUND_EFFECT_ON_PED", "h,i32,i32,v3,v3,f32"), s0 + 1, "no second start while bleeding active")
+
+    -- hit 4 (after stage 3): no more layer packs, but blood + bleeding update continue
+    local p_before4 = #T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX)) -- hit 3
+    local p_after3 = #T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    T.truthy(p_after3 > p_before4, "stage 3 adds layers")
+    local h3 = T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig)
+    local h3_hashes: { [number]: boolean } = {}
+    for i = p_before4 + 1, p_after3 do
+        h3_hashes[h3[i][2]] = true
+    end
+    T.truthy(h3_hashes[0x34299488] == true, "stage 3 pack hash present")
+    T.truthy(h3_hashes[0xC60948EC] == true, "stage 3 extra pack hash present")
+    T.equal(h3[p_after3][3], 2.0, "stage 3 extra intensity 2.0")
+    local z_before4 = #T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig)
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX)) -- hit 4
+    T.equal(#T.calls("PED::APPLY_PED_DAMAGE_PACK", pack_sig), p_after3, "max stage does not re-apply layer packs")
+    T.equal(#T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig), z_before4 + 1, "blood still applied at max stage")
+    zone = T.calls("PED::APPLY_PED_BLOOD_DAMAGE_BY_ZONE", zone_sig)
+    T.equal(zone[z_before4 + 1][3], 1.0, "max stage blood intensity 1.0")
+    T.unfake("ENTITY::GET_ENTITY_HEALTH")
+    T.wait(SWING_WAIT)
+end)
+
+T.test("lethal ped trace hit bursts the head when gore_head_explode is on", function()
+    equip_defaults(CARRIER)
+    local m = swing()
+    T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
+    T.fake("ENTITY::GET_ENTITY_HEALTH", "i32", 20) -- <= 25 trace melee damage
+    local before = #T.calls("PED::EXPLODE_PED_HEAD", "h,u32")
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
+    local calls = T.calls("PED::EXPLODE_PED_HEAD", "h,u32")
+    T.equal(#calls, before + 1, "lethal trace hit explodes the ped head")
+    T.equal(calls[before + 1][2], CARRIER, "head burst carries the carrier weapon hash")
+    T.unfake("ENTITY::GET_ENTITY_HEALTH")
+    T.wait(SWING_WAIT)
+end)
+
+T.test("trace_hit_damage = 0 with trace_damage = 0 turns trace melee damage off", function()
+    T.storage_seed("vi_katana", { vi_katana = {
+        enabled = true, auto_grant = true, granted = true, show_hud = false,
+        adaptive_rate = true, attack_rate = 1.0, combo_gap = 0.85,
+        debug_overlay = false, debug_slow = 1.0, moveset_kit = "katana_2h",
+        blade_trace = true, trace_hit_damage = 0, trace_damage = 0, trace_fx = false,
+    } })
+    local nrel = T.reload()
+    T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
+    table.clear(sent)
+    equip_defaults(CARRIER)
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.3.0", trace = "1" })
+    T.wait(450)
+    local m = swing()
+    T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
+    local before = #T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32")
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
+    T.equal(#T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32"), before, "trace_hit_damage = 0 must not damage")
     T.wait(SWING_WAIT)
 end)
 

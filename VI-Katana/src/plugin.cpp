@@ -91,6 +91,7 @@ struct TraceSlot {
     bool in_window = false;
     bool prev_valid = false;
     vise::Vec3 prev[kTraceSamples]{};
+    vise::Vec3 prev_anchor[3]{}; // previous tick's prop origin, +X anchor, +Y anchor (world)
     std::vector<std::string> hit_keys; // per-window dedupe keys (entity bytes or world cell)
     int events = 0;
     double last_wall = 0.0;
@@ -2258,11 +2259,31 @@ void tick_trace(Slot& sl, int index)
             return;
         }
     }
+    // Three non-collinear prop anchors (origin, +X, +Y; metres in prop space) give the rigid
+    // frame of the prop this tick so consecutive ticks can be swept along the true rotation arc.
+    static constexpr float kAnchors[3][3] = {{0.0f, 0.0f, 0.0f}, {0.25f, 0.0f, 0.0f}, {0.0f, 0.25f, 0.0f}};
+    vise::Vec3 cur_anchor[3];
+    for (int k = 0; k < 3; ++k) {
+        vise::NativeCall c;
+        c.push_handle(prop);
+        c.push_vec3(vise::Vec3{kAnchors[k][0], kAnchors[k][1], kAnchors[k][2]});
+        if (g.host.invoke_native(kNatGetOffsetFromEntityInWorld, c) != VISE_OK) {
+            ts.prev_valid = false;
+            return;
+        }
+        cur_anchor[k] = c.return_vec3();
+        if (!std::isfinite(cur_anchor[k].x) || !std::isfinite(cur_anchor[k].y) || !std::isfinite(cur_anchor[k].z)) {
+            ts.prev_valid = false;
+            return;
+        }
+    }
     const double now = now_s();
     if (!ts.prev_valid) {
         // first tick inside a window only seeds the previous blade pose (never sweep from stale data)
         for (int i = 0; i < kTraceSamples; ++i)
             ts.prev[i] = cur[i];
+        for (int k = 0; k < 3; ++k)
+            ts.prev_anchor[k] = cur_anchor[k];
         ts.prev_valid = true;
         ts.last_wall = now;
         trace_debug_emit(ts, a, u, cur, ts.prev, false);
@@ -2271,16 +2292,31 @@ void tick_trace(Slot& sl, int index)
     const double dt_wall = ts.last_wall > 0.0 ? now - ts.last_wall : 0.016;
     ts.last_wall = now;
     trace_debug_emit(ts, a, u, cur, ts.prev, true);
+    const auto v3 = [](const vise::Vec3& v) { return vktrace::V3f{v.x, v.y, v.z}; };
+    const vktrace::RigidFrame fp =
+        vktrace::frame_from_anchors(v3(ts.prev_anchor[0]), v3(ts.prev_anchor[1]), v3(ts.prev_anchor[2]));
+    const vktrace::RigidFrame fc = vktrace::frame_from_anchors(v3(cur_anchor[0]), v3(cur_anchor[1]), v3(cur_anchor[2]));
+    const vktrace::ArcSweep arc = vktrace::arc_between(fp, fc);
+    const int steps = arc.steps; // 1 for small rotations, up to kArcMaxSteps on fast ticks
+
+    vise::Vec3 p0s[kTraceSamples];
     for (int i = 0; i < kTraceSamples; ++i) {
-        const vise::Vec3 from = ts.prev[i];
+        p0s[i] = ts.prev[i];
         ts.prev[i] = cur[i];
-        const float dx = cur[i].x - from.x, dy = cur[i].y - from.y, dz = cur[i].z - from.z;
+    }
+    for (int k = 0; k < 3; ++k)
+        ts.prev_anchor[k] = cur_anchor[k];
+
+    const auto sweep_segment = [&](const vktrace::V3f& from3, const vktrace::V3f& to3, int sample, float speed) -> bool {
+        const float dx = to3.x - from3.x, dy = to3.y - from3.y, dz = to3.z - from3.z;
         const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
         if (!(len > 0.0001f))
-            continue;
+            return true;
+        if (ts.events >= kTraceMaxEventsPerWindow)
+            return false;
         vise::NativeCall sc;
-        sc.push_vec3(from);
-        sc.push_vec3(cur[i]);
+        sc.push_vec3(vise::Vec3{from3.x, from3.y, from3.z});
+        sc.push_vec3(vise::Vec3{to3.x, to3.y, to3.z});
         sc.push_i32(-1);      // collision flags: all (VISE sdk World::raycast default)
         sc.push_handle(self); // ignore the swinging ped
         sc.push_i32(4);       // options (VISE sdk World::raycast default)
@@ -2290,11 +2326,11 @@ void tick_trace(Slot& sl, int index)
                 g.trace_warned = true;
                 plog(VISE_LOG_WARN, "vi-katana: blade trace: shape test start failed");
             }
-            continue;
+            return true;
         }
         const int32_t shape = sc.return_i32(0);
         if (shape == 0)
-            continue;
+            return true;
         int32_t hit = 0;
         TraceVec3 coords{}, normal{};
         vise::NativeHandle ent{};
@@ -2306,11 +2342,11 @@ void tick_trace(Slot& sl, int index)
         native_push_ptr(rc, &ent);
         rc.push_bool(false);
         if (g.host.invoke_native(kNatGetShapeTestResult, rc) != VISE_OK)
-            continue;
+            return true;
         if (rc.return_u32(0) != 2u || hit == 0)
-            continue;
+            return true;
         if (ent.valid() && (ent == self || ent == prop))
-            continue;
+            return true;
         std::string key;
         if (ent.valid()) {
             key.assign(reinterpret_cast<const char*>(&ent), 16);
@@ -2326,7 +2362,7 @@ void tick_trace(Slot& sl, int index)
                 break;
             }
         if (seen)
-            continue;
+            return true;
         const char* kind = "world";
         uint32_t et = 0;
         if (ent.valid()) {
@@ -2340,17 +2376,37 @@ void tick_trace(Slot& sl, int index)
                 dc.push_handle(ent);
                 if (g.host.invoke_native(kNatIsEntityDead, dc) == VISE_OK && dc.return_bool(0)) {
                     ts.hit_keys.push_back(key); // ignore corpses for the rest of this window
-                    continue;
+                    return true;
                 }
             }
         }
-        if (ts.events >= kTraceMaxEventsPerWindow)
-            break;
         ts.hit_keys.push_back(key);
         ts.hits++;
         ts.events++;
-        const float speed = static_cast<float>(len / std::fmax(0.004, dt_wall));
-        trace_emit(ts, a, i, kind, ent, coords, normal, speed, u);
+        trace_emit(ts, a, sample, kind, ent, coords, normal, speed, u);
+        return ts.events < kTraceMaxEventsPerWindow;
+    };
+
+    bool keep_going = true;
+    for (int i = 0; i < kTraceSamples && keep_going; ++i) {
+        const vise::Vec3 p0 = p0s[i];
+        const vise::Vec3 p1 = cur[i];
+        const float fdx = p1.x - p0.x, fdy = p1.y - p0.y, fdz = p1.z - p0.z;
+        const float full_len = std::sqrt(fdx * fdx + fdy * fdy + fdz * fdz);
+        if (!(full_len > 0.0001f))
+            continue;
+        const float speed = static_cast<float>(full_len / std::fmax(0.004, dt_wall));
+        const vktrace::V3f prev3 = v3(p0), cur3 = v3(p1);
+        vktrace::V3f seg_a = prev3;
+        for (int k = 1; k <= steps; ++k) {
+            const float s = static_cast<float>(k) / static_cast<float>(steps);
+            const vktrace::V3f seg_b = (k == steps) ? cur3 : vktrace::arc_point(arc, prev3, s);
+            if (!sweep_segment(seg_a, seg_b, i, speed)) {
+                keep_going = false;
+                break;
+            }
+            seg_a = seg_b;
+        }
     }
 }
 
@@ -2359,7 +2415,7 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
     const std::string_view json(payload.data ? payload.data : "", payload.len);
     const std::string cmd = json_str(json, "cmd");
     if (cmd == "hello") {
-        status(R"({"cmd":"ready","version":"1.2.0","trace":"1","sfx":"1"})");
+        status(R"({"cmd":"ready","version":"1.3.0","trace":"1","sfx":"1"})");
         return;
     }
     if (cmd == "play") {
@@ -2699,7 +2755,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return st;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto st = vise::fill_info(info, "vi-katana", "1.2.0", "VI Katana"); st != VISE_OK)
+    if (const auto st = vise::fill_info(info, "vi-katana", "1.3.0", "VI Katana"); st != VISE_OK)
         return st;
     g.host = api;
     if (!api.has_hooks()) {
