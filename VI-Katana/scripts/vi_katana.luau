@@ -365,9 +365,14 @@ local TRACE_FX = {
 
 -- Swing/impact sound sets --------------------------------------------------------
 -- Custom WAVs imported from the Skyrim sound pack by tools/import_katana_sfx.py
--- into scripts/vi_katana/sounds/ (paths below are relative to that folder). The
--- pose plugin mixes them as concurrent one-shot voices on the "vi_katana:sfx"
--- event; "off" leaves the stock game audio only. Category -> use:
+-- into scripts/vi_katana/sounds/ (paths below are relative to that folder; SFX_DIR
+-- prefixes them with vi_katana/sounds/ for vise.audio.play_at, whose paths are
+-- relative to the scripts folder). Playback is in-world through VISE's spatial
+-- audio: the controller feeds the camera to vise.audio.listener every active tick
+-- and starts each one-shot at its world position (swings at the player's blade,
+-- impacts at the trace contact point), so VISE pans/attenuates/dulls it by
+-- distance and direction like the game's other world sounds. "off" leaves the
+-- stock game audio only. Category -> use:
 --   swing = normal attack whoosh, heavy = power/heavy/charged-release whoosh,
 --   flesh = blade contact on a ped, world = blade contact on a vehicle/object/terrain.
 -- World impacts use the metal-clang recordings only: the wood/dirt recordings from the
@@ -1272,9 +1277,23 @@ local S = {
 }
 
 -- Sound effects (swing whooshes + impact hits) ---------------------------------
--- The controller picks files from the selected set and sends them to the pose
--- plugin ("vi_katana:sfx"), which mixes them as concurrent one-shot voices.
-local SFX_EVENT = "vi_katana:sfx"
+-- Played in-world with VISE's Luau spatial audio (vise.audio.play_at/listener).
+-- Paths are relative to the scripts folder; every sound starts at a world point
+-- (the blade swing at the player, impacts at the trace hit position) and the
+-- listener is the final rendered camera, so VISE pans it left/right, rolls it
+-- off with distance (full within SFX_NEAR, silent from SFX_FAR) and dulls sounds
+-- that are far or behind. Gains below tame the pack's full-scale (0 dBFS) peaks
+-- to sit with the game's own effects instead of playing at full volume.
+local SFX_DIR = "vi_katana/sounds/"
+local SFX_NEAR = 2.5 -- metres: full gain
+local SFX_FAR = 32.0 -- metres: silent from here
+local SFX_GAIN = {
+    swing = 0.40,
+    heavy = 0.52,
+    flesh = 0.62,
+    world = 0.52,
+}
+local SFX_EVENT = "vi_katana:sfx" -- cue event for listeners/tests (audio playback is local)
 
 local sfx = {
     last_swing = -99.0,
@@ -1291,19 +1310,50 @@ local function sound_set_menu_label(): string
     return "Sound set: " .. sound_set().label
 end
 
-local function sfx_play(pool: { string }?, vol: number, label: string?): boolean
+local function sfx_play(pool: { string }?, gain: number, x: number, y: number, z: number, label: string?): boolean
     if type(pool) ~= "table" or #pool == 0 then
         return false
     end
     local name = pool[math.random(1, #pool)]
-    if settings.debug_overlay then
-        vise.log(TAG .. string.format("sfx %s -> %s (vol %.2f)", label or "?", name, vol))
+    local played = false
+    if vise.audio and type(vise.audio.play_at) == "function" then
+        local ok, id = pcall(vise.audio.play_at, SFX_DIR .. name, x, y, z, {
+            volume = gain,
+            near = SFX_NEAR,
+            far = SFX_FAR,
+        })
+        played = ok and id ~= nil
     end
-    return pcall(vise.events.emit, SFX_EVENT, {
+    if settings.debug_overlay then
+        vise.log(TAG .. string.format(
+            "sfx %s -> %s (vol %.2f at %.2f, %.2f, %.2f%s)",
+            label or "?",
+            name,
+            gain,
+            x,
+            y,
+            z,
+            if played then "" else " [no audio]"
+        ))
+    end
+    pcall(vise.events.emit, SFX_EVENT, {
         cmd = "play",
         name = name,
-        vol = string.format("%.2f", vol),
+        vol = string.format("%.2f", gain),
+        x = string.format("%.2f", x),
+        y = string.format("%.2f", y),
+        z = string.format("%.2f", z),
     })
+    return played
+end
+
+-- World position of a swing whoosh: the player, at chest/blade height.
+local function swing_audio_pos()
+    local ok, px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", S.ped, true)
+    if not ok or not finite_number(px) or not finite_number(py) or not finite_number(pz) then
+        return nil
+    end
+    return px, py, pz + 1.1
 end
 
 -- Whoosh at the start of a clip: kind "swing" (normal cut) or "heavy"
@@ -1317,15 +1367,19 @@ local function sfx_swing(kind: string?)
     if type(pool) ~= "table" or #pool == 0 then
         return false
     end
+    local x, y, z = swing_audio_pos()
+    if not x then
+        return false
+    end
     sfx.last_swing = S.clock
     sfx.swing_sent += 1
-    return sfx_play(pool, if kind == "heavy" then 0.95 else 0.85, "swing:" .. kind)
+    return sfx_play(pool, SFX_GAIN[kind] or SFX_GAIN.swing, x, y, z, "swing:" .. kind)
 end
 
--- Impact thud/clang: category "flesh" (ped) or "world" (vehicle/object/terrain).
--- Called only from blade-trace contacts: the plugin tells ped vs vehicle/object/world,
--- so the sound always matches what the blade actually touched.
-local function sfx_impact(category: string)
+-- Impact thud/clang at the trace hit point: category "flesh" (ped) or "world"
+-- (vehicle/object/terrain). Called only from blade-trace contacts, so the sound
+-- always matches what the blade actually touched.
+local function sfx_impact(category: string, x: number, y: number, z: number)
     if not settings.enabled or S.clock - sfx.last_impact < 0.03 then
         return false
     end
@@ -1336,7 +1390,26 @@ local function sfx_impact(category: string)
     end
     sfx.last_impact = S.clock
     sfx.impact_sent += 1
-    return sfx_play(pool, 1.0, "impact:" .. category)
+    return sfx_play(pool, SFX_GAIN[category] or SFX_GAIN.flesh, x, y, z, "impact:" .. category)
+end
+
+-- Feed VISE the listener pose every active tick (final rendered camera) so the
+-- spatial sounds are heard from where the player is looking. Heading comes from
+-- the camera rotation's z (rotation order 2), as vise.audio.listener expects.
+local function update_audio_listener()
+    local api = vise.audio
+    if not api or type(api.listener) ~= "function" then
+        return
+    end
+    local okc, cx, cy, cz = call("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "->v3")
+    if not okc or not finite_number(cx) or not finite_number(cy) or not finite_number(cz) then
+        return
+    end
+    local okr, _, _, heading = call("CAMERA::GET_FINAL_RENDERED_CAM_ROT", "i32->v3", 2)
+    if not okr or not finite_number(heading) then
+        return
+    end
+    pcall(api.listener, cx, cy, cz, heading)
 end
 
 local function hide_stock_weapon(ped: string, hide: boolean, clock: number)
@@ -1791,7 +1864,7 @@ vise.events.on(TRACE_HIT, function(msg: any)
     trace.hits += 1
     trace.last = string.format("%s u=%s s=%d v=%.0f", kind, tostring(msg.u or "?"), tonumber(msg.sample) or 0, speed)
     trace.last_t = S.clock
-    sfx_impact(if kind == "ped" then "flesh" else "world")
+    sfx_impact(if kind == "ped" then "flesh" else "world", x, y, z)
     table.insert(trace.hit_marks, {
         x = x, y = y, z = z,
         nx = tonumber(msg.nx) or 0.0, ny = tonumber(msg.ny) or 0.0, nz = tonumber(msg.nz) or 0.0,
@@ -2390,6 +2463,7 @@ local function tick(dt: number)
         sweep_props(S.clock)
         return
     end
+    update_audio_listener()
     if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
         if set_stock_damage_zeroed(ped, true) then
             S.dmg_zeroed = true

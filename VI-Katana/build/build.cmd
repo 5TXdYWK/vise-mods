@@ -11,7 +11,7 @@ if not defined VC (
 )
 call "%VC%" >nul
 cd /d "%~dp0"
-cl /nologo /std:c++20 /EHa /O2 /W4 /WX /permissive- /utf-8 /MT /LD /I"%ROOT%\third_party\vise\sdk\include" /Fe"%ROOT%\plugins\vi-katana.asi" "%ROOT%\src\plugin.cpp" /link /NOLOGO user32.lib xaudio2.lib ole32.lib
+cl /nologo /std:c++20 /EHa /O2 /W4 /WX /permissive- /utf-8 /MT /LD /I"%ROOT%\third_party\vise\sdk\include" /Fe"%ROOT%\plugins\vi-katana.asi" "%ROOT%\src\plugin.cpp" /link /NOLOGO user32.lib
 if errorlevel 1 exit /b 1
 cl /nologo /std:c++20 /EHsc /O2 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Fe"%ROOT%\tests\test_v3.exe" "%ROOT%\tests\test_v3.cpp"
 exit /b %errorlevel%

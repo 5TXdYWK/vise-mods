@@ -51,7 +51,7 @@ def main():
                 p = os.path.join(opt, fn)
                 if fn.endswith(".vian") and os.path.isfile(p):
                     add(zf, p, "scripts/vi_katana/poses/optional/" + fn)
-        # Custom swing/impact WAVs (tools/import_katana_sfx.py) for the plugin's sound mixer.
+        # Custom swing/impact WAVs (tools/import_katana_sfx.py), played in-world by the script via vise.audio.play_at.
         sounds = os.path.join(ROOT, "scripts", "vi_katana", "sounds")
         if os.path.isdir(sounds):
             for dp, _dn, files in os.walk(sounds):

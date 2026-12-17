@@ -1,7 +1,9 @@
--- Sound effects: selectable swing/impact sound sets sent to the pose plugin on
--- "vi_katana:sfx". Swings play from the chosen set; impacts come only from
--- blade-trace contacts (ped -> flesh, vehicle/object/world -> metal world pool).
--- The stock hit trackers must never inject impact sounds.
+-- Sound effects: selectable swing/impact sound sets played in-world through
+-- VISE's spatial audio (vise.audio.play_at/listener) and announced on the
+-- "vi_katana:sfx" cue event. Swings play from the chosen set at the player;
+-- impacts come only from blade-trace contacts at the hit point (ped -> flesh,
+-- vehicle/object/world -> metal world pool). The stock hit trackers must never
+-- inject impact sounds.
 
 local T = require("vise_test")
 
@@ -39,6 +41,8 @@ local function equip_defaults(current: number)
     T.fake("ENTITY::DOES_ENTITY_EXIST", "b", true)
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
     T.fake("ENTITY::GET_ENTITY_COORDS", "v3", { 10.0, 20.0, 30.0 })
+    T.fake("CAMERA::GET_FINAL_RENDERED_CAM_COORD", "v3", { 6.0, 16.0, 32.0 })
+    T.fake("CAMERA::GET_FINAL_RENDERED_CAM_ROT", "v3", { 0.0, 0.0, 1.25 })
     T.fake("PED::IS_PED_IN_ANY_VEHICLE", "b", false)
     T.fake("TASK::IS_PED_SPRINTING", "b", false)
     T.fake("WEAPON::HAS_PED_GOT_WEAPON", "b", true)
@@ -83,7 +87,7 @@ local function reload(extra: { [string]: any }?)
     T.fake("WEAPON::HAS_PED_GOT_WEAPON", "b", true)
     T.release("F6")
     melee(false)
-    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.2.0", trace = "1", sfx = "1" })
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.4.0", trace = "1", sfx = "1" })
     T.wait(450)
     clear_sent()
 end
@@ -132,7 +136,10 @@ T.test("default katana set plays the small katana swing on normal attacks and th
     local s = sfx_sent[#sfx_sent]
     T.truthy(s ~= nil and s.cmd == "play", "normal swing should emit a sound")
     T.truthy(in_pool(s.name, "pentapox/katana_small_", 1, 5), "normal swing uses the katana small pool: " .. tostring(s.name))
-    T.equal(s.vol, "0.85")
+    T.equal(s.vol, "0.40")
+    T.equal(s.x, "10.00")
+    T.equal(s.y, "20.00")
+    T.equal(s.z, "31.10") -- player coords + 1.1 m blade height
     melee(false)
     T.wait(SWING_WAIT)
 
@@ -146,7 +153,7 @@ T.test("default katana set plays the small katana swing on normal attacks and th
     s = sfx_sent[#sfx_sent]
     T.truthy(s ~= nil and s.cmd == "play", "heavy swing should emit a sound")
     T.truthy(in_pool(s.name, "pentapox/katana_swing_", 1, 4), "heavy swing uses the katana big pool: " .. tostring(s.name))
-    T.equal(s.vol, "0.95")
+    T.equal(s.vol, "0.52")
     T.wait(SWING_WAIT)
 end)
 
@@ -221,7 +228,10 @@ T.test("blade trace hits play flesh/world impact sounds from the selected set an
     vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "ped", TARGET_HEX))
     T.equal(#sfx_sent, 1, "ped trace hit should emit one impact sound")
     T.truthy(in_pool(sfx_sent[1].name, "blade1h/flesh_", 1, 11), "ped hit uses the katana set flesh pool: " .. tostring(sfx_sent[1].name))
-    T.equal(sfx_sent[1].vol, "1.00")
+    T.equal(sfx_sent[1].vol, "0.62")
+    T.equal(sfx_sent[1].x, "11.00")
+    T.equal(sfx_sent[1].y, "20.50")
+    T.equal(sfx_sent[1].z, "31.00")
 
     T.wait(60)
     vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "world"))
@@ -310,4 +320,32 @@ T.test("Centurion graph kit: normal swing, power heavy, and charge intro/loop st
     T.truthy(#sfx_sent == 1 and in_pool(s.name, "pentapox/katana_swing_", 1, 4),
         "the charged release outro should emit the heavy swing whoosh: " .. tostring(s and s.name))
     T.wait(3000)
+end)
+
+T.test("sounds play in-world: active ticks feed the camera to the listener and the whoosh follows the player", function()
+    reload()
+    melee(true)
+    T.wait(90)
+    local cam_pos = T.calls("CAMERA::GET_FINAL_RENDERED_CAM_COORD")
+    T.truthy(#cam_pos > 0, "active ticks read the final rendered camera position for the listener")
+    local cam_rot = T.calls("CAMERA::GET_FINAL_RENDERED_CAM_ROT")
+    T.truthy(#cam_rot > 0, "active ticks read the final rendered camera rotation for the listener heading")
+    T.equal(cam_rot[#cam_rot][1], 2, "camera rotation uses rotation order 2")
+    melee(false)
+    T.wait(SWING_WAIT)
+
+    -- moving the player moves the next swing's whoosh world position
+    T.fake("ENTITY::GET_ENTITY_COORDS", "v3", { 50.0, 60.0, 5.0 })
+    clear_sent()
+    melee(true)
+    T.wait(90)
+    local s = sfx_sent[#sfx_sent]
+    T.truthy(s ~= nil and s.cmd == "play", "second swing should emit a sound cue")
+    T.equal(s.x, "50.00")
+    T.equal(s.y, "60.00")
+    T.equal(s.z, "6.10")
+    T.equal(s.vol, "0.40")
+    melee(false)
+    T.wait(SWING_WAIT)
+    T.fake("ENTITY::GET_ENTITY_COORDS", "v3", { 10.0, 20.0, 30.0 })
 end)
