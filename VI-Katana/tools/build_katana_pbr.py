@@ -100,9 +100,8 @@ def main():
     ap.add_argument("--no-pool", action="store_true", help="skip writing .dgtex texture files (only build the .zdr)")
     ap.add_argument("--no-regenerate-maps", action="store_true", help="use existing PBR PNGs instead of regenerating them")
     ap.add_argument("--source-m", default=str(katana_pbr.DEFAULT_SOURCE_M), help="Skyrim _m DDS used for detail variation (optional)")
-    ap.add_argument("--name", default="frost_spirit")
+    ap.add_argument("--name", default="vi_katana_prop", help="new cloned model name (written under mods/stream/addon/)")
     ap.add_argument("--donor-model", default="prop_am_camera_action_01a")
-    ap.add_argument("--addon", action="store_true", help="write addon/<name>.zdr/.ztyp instead of replacing the donor model")
     ap.add_argument("--blue-print", action="store_true", help="print the stream_prop.py command and exit")
     a = ap.parse_args()
 
@@ -156,7 +155,9 @@ def main():
         if not tex_specs[logical]["png"].is_file():
             raise SystemExit(f"missing PBR texture: {tex_specs[logical]['png']}")
 
-    # 1) Build the palette-free katana .zdr on the donor geometry (own OBJ UVs on shader 0).
+    # 1) Build a cloned palette-free katana .zdr named <name>, with the donor archetype
+    # file overridden to add <name> (mods/stream/am_electronics.ztyp). A new model name
+    # avoids the stock prop's preloaded/cached bindings.
     cmd = [
         sys.executable, "-I", str(stream_prop),
         "--obj", a.obj,
@@ -164,11 +165,9 @@ def main():
         "--donor-dr", a.donor_dr,
         "--donor-typ", a.donor_typ,
         "--donor-model", a.donor_model,
+        "--name", a.name,
+        "--stock-typ",
     ]
-    if a.addon:
-        cmd += ["--name", a.name]
-    else:
-        cmd += ["--replace"]
     print(" ".join('"' + c + '"' if " " in c else c for c in cmd))
     if a.blue_print:
         return
@@ -176,7 +175,7 @@ def main():
     if r.returncode != 0:
         raise SystemExit(r.returncode)
 
-    zdr_path = Path(a.out) / ("addon" / f"{a.name}.zdr" if a.addon else f"{a.donor_model}.zdr")
+    zdr_path = Path(a.out) / "addon" / f"{a.name}.zdr"
     if not zdr_path.is_file():
         raise SystemExit("stream_prop.py did not write " + str(zdr_path))
 
@@ -206,10 +205,7 @@ def main():
             print(f"{out}: adds {s['name']} key 0x{s['key']:016X} nameHash 0x{s['name_hash']:08X} "
                   f"{w}x{h} {mips} mips fmt {fmt} mode {mode} pieces {pieces} ({len(raw)} B)")
 
-    if a.addon:
-        print(f"add-on mode: set PROP_MODELS = {{ \"{a.name}\" }} in scripts/vi_katana.luau")
-    else:
-        print("replacement zdr written:", zdr_path)
+    print(f"cloned model written: {zdr_path} (set PROP_MODELS = {{ \"{a.name}\" }} in scripts/vi_katana.luau)")
 
 
 if __name__ == "__main__":

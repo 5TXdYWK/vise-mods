@@ -107,7 +107,7 @@ def check_dgtex():
 
 
 def check_zdr():
-    zdr_path = ROOT / "mods" / "stream" / "prop_am_camera_action_01a.zdr"
+    zdr_path = ROOT / "mods" / "stream" / "addon" / "vi_katana_prop.zdr"
     data = zdr_path.read_bytes()
     magic, _ver, sys_flags, _gfx = struct.unpack_from("<4I", data, 0)
     assert magic == rsc8.MAGIC

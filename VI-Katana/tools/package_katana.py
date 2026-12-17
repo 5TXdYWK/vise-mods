@@ -59,9 +59,9 @@ def main():
                     if fn.endswith(".wav"):
                         p = os.path.join(dp, fn)
                         add(zf, p, "scripts/vi_katana/sounds/" + os.path.relpath(p, sounds).replace(os.sep, "/"))
-        # Stock-model replacement built by tools/build_katana_pbr.py (or build_katana_prop.py).
-        for name in ("prop_am_camera_action_01a.zdr",):
-            add(zf, os.path.join(ROOT, "mods", "stream", name), "mods/stream/" + name)
+        # Cloned prop model + stock archetype override built by tools/build_katana_pbr.py.
+        add(zf, os.path.join(ROOT, "mods", "stream", "addon", "vi_katana_prop.zdr"), "mods/stream/addon/vi_katana_prop.zdr")
+        add(zf, os.path.join(ROOT, "mods", "stream", "am_electronics.ztyp"), "mods/stream/am_electronics.ztyp")
         # Runtime texture add-on (texswap.asi, GPL-3.0) and its generated .dgtex files.
         ts = os.path.join(ROOT, "third_party", "texswap")
         add(zf, os.path.join(ts, "texswap.asi"), "plugins/texswap.asi")

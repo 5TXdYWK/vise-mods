@@ -39,13 +39,8 @@ for i in range(1, 7):
     add(rf"wpn_is\blade1hand\swing\blade1hand_swing_{i:03d}.wav", f"blade1h/swing_{i:02d}.wav")
 for i in range(1, 12):
     add(rf"wpn_is\blade1hand\impacts\flesh\blade1hand_imp_flesh_{i:03d}.wav", f"blade1h/flesh_{i:02d}.wav")
-world = 0
-for kind in ("metal", "wood", "dirt"):
-    for i in range(1, 4):
-        world += 1
-        # wood files are named ..._other_NNN.wav inside the wood folder.
-        stem = "other" if kind == "wood" else kind
-        add(rf"wpn_is\blade1hand\impacts\{kind}\blade1hand_imp_{stem}_{i:03d}.wav", f"blade1h/world_{world:02d}.wav")
+for i in range(1, 4):
+    add(rf"wpn_is\blade1hand\impacts\metal\blade1hand_imp_metal_{i:03d}.wav", f"blade1h/world_{i:02d}.wav")
 
 # Immersive Sounds blade2hand: swings, flesh impacts, metal (non-flesh) impacts.
 for i in range(1, 5):

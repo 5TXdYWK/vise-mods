@@ -57,7 +57,7 @@ def main():
         print("UNREFERENCED", rel)
         bad += 1
     print(f"sound sets: {len(set(refs))} referenced files, {len(on_disk)} on disk, {bad} problem(s)")
-    if bad or len(on_disk) != 63:
+    if bad or len(on_disk) != 57:
         return 1
     print("test_katana_sfx: ALL PASS")
     return 0

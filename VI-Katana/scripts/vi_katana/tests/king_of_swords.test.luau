@@ -39,7 +39,7 @@ local function equip_defaults(current: number)
     T.fake("STREAMING::IS_MODEL_VALID", "b", true)
     T.fake("VISE::_CREATE_OBJECT", "i32", 1)
     T.fake("OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "h", 2)
-    T.fake("ENTITY::GET_ENTITY_MODEL", "u64", 0x3D93F610)
+    T.fake("ENTITY::GET_ENTITY_MODEL", "u64", 0x5BA63CC5)
     T.fake("PED::GET_PED_BONE_INDEX", "i32", 42)
     T.fake("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "b", true)
 end

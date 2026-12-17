@@ -1,6 +1,7 @@
 -- Sound effects: selectable swing/impact sound sets sent to the pose plugin on
--- "vi_katana:sfx", impact policy from blade trace hits, the stock-hit tracker
--- fallback (GET_TIME_SINCE_PLAYER_HIT_PED/VEHICLE) and dedupe between them.
+-- "vi_katana:sfx". Swings play from the chosen set; impacts come only from
+-- blade-trace contacts (ped -> flesh, vehicle/object/world -> metal world pool).
+-- The stock hit trackers must never inject impact sounds.
 
 local T = require("vise_test")
 
@@ -46,7 +47,7 @@ local function equip_defaults(current: number)
     T.fake("STREAMING::IS_MODEL_VALID", "b", true)
     T.fake("VISE::_CREATE_OBJECT", "i32", 1)
     T.fake("OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "h", 2)
-    T.fake("ENTITY::GET_ENTITY_MODEL", "u64", 0x3D93F610)
+    T.fake("ENTITY::GET_ENTITY_MODEL", "u64", 0x5BA63CC5)
     T.fake("PED::GET_PED_BONE_INDEX", "i32", 42)
     T.fake("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "b", true)
     T.fake("ENTITY::GET_ENTITY_SPEED_VECTOR", "v3", { 0.0, 0.0, 0.0 })
@@ -225,7 +226,7 @@ T.test("blade trace hits play flesh/world impact sounds from the selected set an
     T.wait(60)
     vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "world"))
     T.equal(#sfx_sent, 2, "world trace hit should emit a second impact sound")
-    T.truthy(in_pool(sfx_sent[2].name, "blade1h/world_", 1, 9), "world hit uses the katana set world pool: " .. tostring(sfx_sent[2].name))
+    T.truthy(in_pool(sfx_sent[2].name, "blade1h/world_", 1, 3), "world hit uses the katana set world pool: " .. tostring(sfx_sent[2].name))
 
     T.wait(60)
     local stale = trace_hit("999999", m.clip, "ped", TARGET_HEX)
@@ -236,29 +237,34 @@ T.test("blade trace hits play flesh/world impact sounds from the selected set an
     T.wait(SWING_WAIT)
 end)
 
-T.test("stock hit timer resets play fallback impacts for peds and vehicles when the trace is off", function()
-    reload({ blade_trace = false })
+T.test("stock hit timers never inject impacts: world trace hit stays world and late timer resets add no flesh", function()
+    reload()
     T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 1000)
     T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE", "i32", 1000)
     T.wait(30)
-    clear_sent()
     melee(true)
-    T.wait(60)
-    T.equal(#sfx_sent, 1, "only the swing sound plays before any hit")
+    T.wait(40)
+    local m = last_pose_play()
+    T.truthy(m ~= nil and m.swing ~= nil, "swing should arm a trace window")
+    table.clear(sfx_sent)
 
-    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 120)
-    T.wait(60)
-    T.equal(count_impacts("blade1h/flesh_", 1, 11), 1, "ped timer reset should play one flesh impact")
+    -- an object/vehicle hit must use the metal world pool, never a flesh sound
+    vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "vehicle"))
+    T.equal(#sfx_sent, 1, "trace hit should emit one impact")
+    T.truthy(in_pool(sfx_sent[1].name, "blade1h/world_", 1, 3),
+        "vehicle hit must use the metal world pool: " .. tostring(sfx_sent[1].name))
+    T.equal(count_impacts("blade1h/flesh_", 1, 11), 0, "vehicle hit must not play a flesh sound")
 
-    -- timer now moving forward again: no repeat
-    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 180)
-    T.wait(60)
-    T.equal(count_impacts("blade1h/flesh_", 1, 11), 1, "a forward-running timer must not replay the impact")
-
-    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE", "i32", 90)
-    T.wait(60)
-    local last = sfx_sent[#sfx_sent]
-    T.truthy(last ~= nil and in_pool(last.name, "blade1h/world_", 1, 9), "vehicle timer reset should play a world impact: " .. tostring(last and last.name))
+    -- a later stock timer reset (well after the trace hit) must not add a flesh sound
+    T.wait(400)
+    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 80)
+    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE", "i32", 80)
+    T.wait(100)
+    T.equal(#sfx_sent, 1, "stock hit timer resets must not emit any impact sound")
+    T.equal(#T.calls("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32->i32"), 0,
+        "the controller must not poll the stock hit timers at all")
+    T.equal(#T.calls("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE", "i32->i32"), 0,
+        "the controller must not poll the stock vehicle hit timer at all")
 
     melee(false)
     T.wait(SWING_WAIT)
@@ -304,24 +310,4 @@ T.test("Centurion graph kit: normal swing, power heavy, and charge intro/loop st
     T.truthy(#sfx_sent == 1 and in_pool(s.name, "pentapox/katana_swing_", 1, 4),
         "the charged release outro should emit the heavy swing whoosh: " .. tostring(s and s.name))
     T.wait(3000)
-end)
-
-T.test("a trace impact suppresses the stock fallback duplicate for the same contact", function()
-    reload()
-    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 1000)
-    T.wait(30)
-    melee(true)
-    T.wait(40)
-    local m = last_pose_play()
-    T.truthy(m ~= nil and m.swing ~= nil, "swing should arm a trace window")
-    table.clear(sfx_sent)
-    vise.events.emit("vi_katana:trace_hit", trace_hit(m.swing, m.clip, "ped", TARGET_HEX))
-    T.wait(40)
-    T.fake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED", "i32", 80)
-    T.wait(80)
-    T.equal(#sfx_sent, 1, "only the trace impact sound should play; the stock timer reset is deduped")
-    T.truthy(in_pool(sfx_sent[1].name, "blade1h/flesh_", 1, 11), "trace impact sound is a flesh impact")
-    melee(false)
-    T.wait(SWING_WAIT)
-    T.unfake("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED")
 end)

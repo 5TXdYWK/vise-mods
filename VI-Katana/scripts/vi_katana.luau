@@ -369,7 +369,11 @@ local TRACE_FX = {
 -- pose plugin mixes them as concurrent one-shot voices on the "vi_katana:sfx"
 -- event; "off" leaves the stock game audio only. Category -> use:
 --   swing = normal attack whoosh, heavy = power/heavy/charged-release whoosh,
---   flesh = blade contact on a ped, world = blade contact on vehicle/object/terrain.
+--   flesh = blade contact on a ped, world = blade contact on a vehicle/object/terrain.
+-- World impacts use the metal-clang recordings only: the wood/dirt recordings from the
+-- same pack sound like soft stabs and were being mistaken for flesh hits when hitting
+-- walls/props, so they are not imported (re-add from the source pack if material
+-- detection is ever wired up).
 local SFX_BLADE1H_SWING = {
     "blade1h/swing_01.wav", "blade1h/swing_02.wav", "blade1h/swing_03.wav",
     "blade1h/swing_04.wav", "blade1h/swing_05.wav", "blade1h/swing_06.wav",
@@ -381,8 +385,6 @@ local SFX_BLADE1H_FLESH = {
 }
 local SFX_BLADE1H_WORLD = {
     "blade1h/world_01.wav", "blade1h/world_02.wav", "blade1h/world_03.wav",
-    "blade1h/world_04.wav", "blade1h/world_05.wav", "blade1h/world_06.wav",
-    "blade1h/world_07.wav", "blade1h/world_08.wav", "blade1h/world_09.wav",
 }
 local SFX_BLADE2H_SWING = {
     "blade2h/swing_01.wav", "blade2h/swing_02.wav", "blade2h/swing_03.wav", "blade2h/swing_04.wav",
@@ -462,11 +464,10 @@ local MOVE_MIN = 1.0
 local HAND_BONE = "SKEL_R_Hand"
 local HAND_POS = { 0.0, 0.0, 0.0 }
 local HAND_ROT = { 0.0, 0.0, 0.0 }
--- Streamed prop model name. VISE's add-on .ztyp MapTypes request fails on VODKA
--- 0.7.1, so the prop is built as a replacement for this stock donor model
--- (mods/stream/prop_am_camera_action_01a.zdr): every action camera becomes the
--- katana, and the stock model name is always valid for VISE::_CREATE_OBJECT.
-local PROP_MODELS = { "prop_am_camera_action_01a" }
+-- Streamed prop model name. The katana is cloned from the action-camera donor
+-- as a new model (mods/stream/addon/vi_katana_prop.zdr) with its archetype added
+-- to a stock-file override (mods/stream/am_electronics.ztyp).
+local PROP_MODELS = { "vi_katana_prop" }
 
 local DEFAULTS = {
     enabled = true,
@@ -1174,9 +1175,6 @@ local SFX_EVENT = "vi_katana:sfx"
 local sfx = {
     last_swing = -99.0,
     last_impact = -99.0,
-    last_trace_hit = -99.0,
-    prev_ped_hit = nil :: number?, -- previous GET_TIME_SINCE_PLAYER_HIT_PED value
-    prev_veh_hit = nil :: number?, -- previous GET_TIME_SINCE_PLAYER_HIT_VEHICLE value
     swing_sent = 0,
     impact_sent = 0,
 }
@@ -1189,11 +1187,14 @@ local function sound_set_menu_label(): string
     return "Sound set: " .. sound_set().label
 end
 
-local function sfx_play(pool: { string }?, vol: number): boolean
+local function sfx_play(pool: { string }?, vol: number, label: string?): boolean
     if type(pool) ~= "table" or #pool == 0 then
         return false
     end
     local name = pool[math.random(1, #pool)]
+    if settings.debug_overlay then
+        vise.log(TAG .. string.format("sfx %s -> %s (vol %.2f)", label or "?", name, vol))
+    end
     return pcall(vise.events.emit, SFX_EVENT, {
         cmd = "play",
         name = name,
@@ -1214,19 +1215,14 @@ local function sfx_swing(kind: string?)
     end
     sfx.last_swing = S.clock
     sfx.swing_sent += 1
-    return sfx_play(pool, if kind == "heavy" then 0.95 else 0.85)
+    return sfx_play(pool, if kind == "heavy" then 0.95 else 0.85, "swing:" .. kind)
 end
 
 -- Impact thud/clang: category "flesh" (ped) or "world" (vehicle/object/terrain).
--- from_trace marks a blade-trace contact so the stock-hit fallback can skip it.
-local function sfx_impact(category: string, from_trace: boolean?)
-    if not settings.enabled then
-        return false
-    end
-    if from_trace then
-        sfx.last_trace_hit = S.clock
-    end
-    if S.clock - sfx.last_impact < 0.03 then
+-- Called only from blade-trace contacts: the plugin tells ped vs vehicle/object/world,
+-- so the sound always matches what the blade actually touched.
+local function sfx_impact(category: string)
+    if not settings.enabled or S.clock - sfx.last_impact < 0.03 then
         return false
     end
     local set = sound_set()
@@ -1236,38 +1232,7 @@ local function sfx_impact(category: string, from_trace: boolean?)
     end
     sfx.last_impact = S.clock
     sfx.impact_sent += 1
-    return sfx_play(pool, 1.0)
-end
-
-local function sfx_hit_timer(native: string): number?
-    local ok, v = call(native, "i32->i32", 0)
-    if ok and type(v) == "number" and v == v then
-        return v
-    end
-    return nil
-end
-
--- Fallback impacts from the game's own melee hit trackers (peds / vehicles),
--- for when the blade trace did not report the contact (trace off or missed).
--- A reset (timer drops) during or just after a swing means our blade landed.
-local function tick_sfx_stock_hits()
-    local in_swing = S.attack ~= nil or (S.last_attack_end > 0 and S.clock - S.last_attack_end <= 0.4)
-    local ped_t = sfx_hit_timer("PLAYER::GET_TIME_SINCE_PLAYER_HIT_PED")
-    if ped_t then
-        if in_swing and ped_t >= 0 and sfx.prev_ped_hit and sfx.prev_ped_hit > 0 and ped_t < sfx.prev_ped_hit
-            and S.clock - sfx.last_trace_hit > 0.30 then
-            sfx_impact("flesh")
-        end
-        sfx.prev_ped_hit = ped_t
-    end
-    local veh_t = sfx_hit_timer("PLAYER::GET_TIME_SINCE_PLAYER_HIT_VEHICLE")
-    if veh_t then
-        if in_swing and veh_t >= 0 and sfx.prev_veh_hit and sfx.prev_veh_hit > 0 and veh_t < sfx.prev_veh_hit
-            and S.clock - sfx.last_trace_hit > 0.30 then
-            sfx_impact("world")
-        end
-        sfx.prev_veh_hit = veh_t
-    end
+    return sfx_play(pool, 1.0, "impact:" .. category)
 end
 
 local function hide_stock_weapon(ped: string, hide: boolean, clock: number)
@@ -1658,7 +1623,7 @@ vise.events.on(TRACE_HIT, function(msg: any)
     trace.hits += 1
     trace.last = string.format("%s u=%s s=%d v=%.0f", kind, tostring(msg.u or "?"), tonumber(msg.sample) or 0, speed)
     trace.last_t = S.clock
-    sfx_impact(if kind == "ped" then "flesh" else "world", true)
+    sfx_impact(if kind == "ped" then "flesh" else "world")
     table.insert(trace.hit_marks, {
         x = x, y = y, z = z,
         nx = tonumber(msg.nx) or 0.0, ny = tonumber(msg.ny) or 0.0, nz = tonumber(msg.nz) or 0.0,
@@ -2280,8 +2245,6 @@ local function tick(dt: number)
             finish_attack(ped)
         end
     end
-    tick_sfx_stock_hits()
-
     sweep_props(S.clock)
     tick_trace_debug()
 end
@@ -2330,7 +2293,7 @@ if MenuBridge then
         page:add_action("moveset_kit", kit_menu_label(), "Cycles the active sword moveset/animation kit; the selected kit is saved and used for the next attack. Normal attack uses normal melee; heavy/power uses F6 (directional heavies in bank kits, power graph in Centurion).", function()
             cycle_kit()
         end)
-        page:add_action("sound_set", sound_set_menu_label(), "Cycles the swing/impact sound set from scripts/vi_katana/sounds: Katana (Pentapox), Blade 1H, Blade 2H, Rapier, Spear, or Off (game default only). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal/wood/dirt). Saved with your settings.", function()
+        page:add_action("sound_set", sound_set_menu_label(), "Cycles the swing/impact sound set from scripts/vi_katana/sounds: Katana (Pentapox), Blade 1H, Blade 2H, Rapier, Spear, or Off (game default only). Swings play on each attack, impacts on blade contacts (peds = flesh, world = metal clang). Saved with your settings.", function()
             cycle_sound_set()
         end)
         page:add_toggle("adaptive", "Auto-sync attack timing", "Fits each sword clip to a typical native swing (or your measured swing), clamped 0.25–3×, so the 2H moveset stays in time and starts its next clip smoothly.", settings.adaptive_rate, function(on: boolean)

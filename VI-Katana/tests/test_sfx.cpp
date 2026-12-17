@@ -49,7 +49,7 @@ int main(int argc, char** argv)
         bytes += info.data_size;
     }
     std::printf("wav files: %d, rejected: %d, pcm bytes: %llu\n", files, bad, static_cast<unsigned long long>(bytes));
-    if (files < 63 || bad != 0)
+    if (files < 57 || bad != 0)
         return 1;
 
     // malformed inputs must be rejected
