@@ -459,11 +459,18 @@ local DEFAULT_SOUND_SET = "katana"
 -- or run selects its directional attack.
 local MOVE_MIN = 1.0
 
--- Hand attachment. Bone-local metres and degrees for ATTACH_ENTITY_TO_ENTITY,
--- tuned in game; the sword's grip sits at the prop model origin (+Y blade).
+-- Hand attachment. Bone-local metres and degrees for ATTACH_ENTITY_TO_ENTITY.
+-- Prop model space: origin at the grip, +Y blade, cutting edge on -X (the thin side;
+-- +X is the thick spine), flats +-Z. Right-hand bone frame from the live hand_diag bind
+-- measurements: +X toward the fingers (finger bases sit at x~+0.02), +Y toward the
+-- thumb/index side (knuckle row spans y +0.023..-0.022), -Z palmar (thumb sits at
+-- z~-0.017). The handle therefore lies along Y and the palm holds it ~2.4 cm on the
+-- -Z side under the knuckles (+X 0.015). Rotating 180 deg about Y turns the model's
+-- -X cutting edge to +X (knuckle/forward side); with zero rotation it faced -X, back
+-- toward the wrist.
 local HAND_BONE = "SKEL_R_Hand"
-local HAND_POS = { 0.0, 0.0, 0.0 }
-local HAND_ROT = { 0.0, 0.0, 0.0 }
+local HAND_POS = { 0.015, 0.0, -0.024 }
+local HAND_ROT = { 0.0, 180.0, 0.0 }
 -- Streamed prop model name. The katana is cloned from the action-camera donor
 -- as a new model (mods/stream/addon/vi_katana_prop.zdr) with its archetype added
 -- to a stock-file override (mods/stream/am_electronics.ztyp).
