@@ -206,7 +206,7 @@ T.test("ped trace hit applies staged gore (damage packs, blood by zone, bleeding
     T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
     table.clear(sent)
     equip_defaults(CARRIER)
-    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.3.0", trace = "1" })
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.4.0", trace = "1" })
     T.wait(450)
     local m = swing()
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
@@ -293,6 +293,72 @@ T.test("lethal ped trace hit bursts the head when gore_head_explode is on", func
     T.wait(SWING_WAIT)
 end)
 
+local function seed_katana_active()
+    equip_defaults(CARRIER)
+    T.fake("WEAPON::HAS_PED_GOT_WEAPON", "b", false)
+    T.storage_seed("vi_katana", { vi_katana = {
+        enabled = true, auto_grant = true, granted = true, show_hud = false,
+        adaptive_rate = false, attack_rate = 1.0, combo_gap = 0.85,
+        debug_overlay = false, debug_slow = 1.0, moveset_kit = "katana_2h",
+        blade_trace = true, trace_hit_damage = 25, trace_damage = 0, trace_fx = false,
+        gore = true, gore_head_explode = true,
+    } })
+    local nrel = T.reload()
+    T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
+    table.clear(sent)
+    T.fake("WEAPON::HAS_PED_GOT_WEAPON", "b", true)
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.4.0", trace = "1" })
+    T.wait(450)
+end
+
+T.test("holding the sword zeroes stock Machete outgoing damage and switching away restores it", function()
+    seed_katana_active()
+    local wcalls = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32")
+    T.truthy(#wcalls >= 1, "weapon modifier native called while sword active")
+    local last = wcalls[#wcalls]
+    T.equal(last[2], CARRIER, "weapon modifier targets the carrier hash")
+    T.equal(last[3], 0.0, "stock Machete outgoing damage zeroed")
+    local tcalls = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32")
+    T.truthy(#tcalls >= 1, "damage type modifier native called")
+    T.equal(tcalls[#tcalls][2], 2, "MELEE damage type")
+    T.equal(tcalls[#tcalls][3], 0.0, "outgoing MELEE damage zeroed")
+    local w0 = #wcalls
+
+    T.fake("WEAPON::GET_SELECTED_PED_WEAPON", "u32", 0)
+    T.wait(100)
+    wcalls = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32")
+    T.truthy(#wcalls > w0, "restore call issued when switching weapons")
+    T.equal(wcalls[#wcalls][3], 1.0, "stock Machete damage restored")
+    tcalls = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32")
+    T.equal(tcalls[#tcalls][3], 1.0, "MELEE damage type restored")
+    T.fake("WEAPON::GET_SELECTED_PED_WEAPON", "u32", CARRIER)
+    T.wait(150)
+    wcalls = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32")
+    T.equal(wcalls[#wcalls][3], 0.0, "re-selecting the carrier zeroes stock damage again")
+end)
+
+T.test("trace ped damage temporarily restores 1.0 then re-zeroes stock damage modifiers", function()
+    seed_katana_active()
+    local w_before = #T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32")
+    local t_before = #T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32")
+    local d_before = #T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32")
+    local m = swing()
+    T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
+    T.fake("ENTITY::GET_ENTITY_HEALTH", "i32", 100)
+    vise.events.emit("vi_katana:trace_hit", hit_payload(m, "ped", TARGET_HEX))
+    local wc = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32")
+    T.equal(#wc, w_before + 2, "weapon modifier toggled 1.0 -> 0.0 around the trace damage")
+    T.equal(wc[w_before + 1][3], 1.0, "restored to 1.0 for trace damage")
+    T.equal(wc[w_before + 2][3], 0.0, "re-zeroed after trace damage")
+    local tc = T.calls("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32")
+    T.equal(#tc, t_before + 2, "MELEE damage type toggled 1.0 -> 0.0 around the trace damage")
+    T.equal(tc[t_before + 1][3], 1.0, "MELEE restored for trace damage")
+    T.equal(tc[t_before + 2][3], 0.0, "MELEE re-zeroed after trace damage")
+    T.equal(#T.calls("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32"), d_before + 1, "trace damage applied once")
+    T.unfake("ENTITY::GET_ENTITY_HEALTH")
+    T.wait(SWING_WAIT)
+end)
+
 T.test("trace_hit_damage = 0 with trace_damage = 0 turns trace melee damage off", function()
     T.storage_seed("vi_katana", { vi_katana = {
         enabled = true, auto_grant = true, granted = true, show_hud = false,
@@ -304,7 +370,7 @@ T.test("trace_hit_damage = 0 with trace_damage = 0 turns trace melee damage off"
     T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
     table.clear(sent)
     equip_defaults(CARRIER)
-    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.3.0", trace = "1" })
+    vise.events.emit("vi_katana:pose_status", { cmd = "ready", version = "1.4.0", trace = "1" })
     T.wait(450)
     local m = swing()
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)

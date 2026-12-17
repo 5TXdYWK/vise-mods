@@ -86,16 +86,19 @@ static void test_clip_progress()
 
 static void test_blade_samples()
 {
-    // Sample ordering + within the measured blade envelope (frost_spirit.obj blade material:
-    // y 0.1706..0.8925; edge x grows from +0.017 at the base to +0.0704 at the tip).
+    // Sample ordering + on the real cutting edge of frost_spirit.obj's blade material:
+    // y 0.1706..0.8925; the thin cutting edge is the -X side of the cross-section (the thick
+    // +X side is the spine) and curves toward +X with the sori, from -0.0158 at the guard to
+    // +0.0704 at the tip.
+    CHECK(vktrace::kBladeSamples[0][0] < -0.010f); // first sample is on the -X edge, not the spine
     for (int i = 0; i < vktrace::kSamples; ++i) {
         const float x = vktrace::kBladeSamples[i][0], y = vktrace::kBladeSamples[i][1], z = vktrace::kBladeSamples[i][2];
         CHECK(y >= 0.26f && y <= 0.8926f);
-        CHECK(x >= 0.010f && x <= 0.0705f);
+        CHECK(x >= -0.0165f && x <= 0.0705f);
         CHECK(std::fabs(z) <= 0.008f);
         if (i > 0) {
             CHECK(y > vktrace::kBladeSamples[i - 1][1]); // base -> tip order
-            CHECK(x > vktrace::kBladeSamples[i - 1][0]); // edge curves toward +X (sori)
+            CHECK(x > vktrace::kBladeSamples[i - 1][0]); // cutting edge curves toward +X (sori)
         }
     }
     CHECK(std::fabs(vktrace::kBladeSamples[vktrace::kSamples - 1][1] - 0.8925f) < 1e-6f); // tip

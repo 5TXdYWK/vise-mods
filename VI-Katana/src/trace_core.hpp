@@ -4,16 +4,18 @@
 // u = clip_time / pose_duration and pose_duration = (frames - 1) / fps (the .vian playback span:
 // time 0 is frame 0, time pose_duration is the last frame). Sweep/blade geometry:
 //
-//   blade local frame (prop model space, metres): grip/origin at 0, blade along +Y, edge +X,
-//   flats +-Z. The controller supplies per-weapon sample points in that same prop-local frame
+//   blade local frame (prop model space, metres): grip/origin at 0, blade along +Y, flats +-Z,
+//   and the cutting edge on -X (the thin wedge of the blade cross-section; the thick +X side is
+//   the spine). The controller supplies per-weapon sample points in that same prop-local frame
 //   on the `vi_katana:pose` play event (`trace_samples = "x,y,z;x,y,z;..."`, 1..kMaxSamples).
 //   kBladeSamples below is the built-in katana fallback (used when an older controller omits
-//   `trace_samples`) measured from assets/katana/frost_spirit.obj blade material rings
-//   (y 0.1706..0.8925):
-//     y=0.28 x=+0.0180 (interpolated just above the guard, which ends at y~0.256)
-//     y=0.3364 x=+0.0193 | y=0.4385 x=+0.0244 | y=0.541 x=+0.0313 | y=0.640 x=+0.0406
-//     y=0.739 x=+0.0515 | y=0.823 x=+0.0624 | y=0.8718 x=+0.0694 | tip y=0.8925 x=+0.0704
-//   The 9 fallback samples span 0.28..0.89 m from the grip with radial gaps <= 0.103 m (was 4
+//   `trace_samples`) measured from the cutting-edge polyline of assets/katana/frost_spirit.obj
+//   blade mesh rings (material frost_spirit_blade, y 0.1706..0.8925):
+//     y=0.28 x=-0.0150 (interpolated just above the guard, which ends at y~0.256)
+//     y=0.36 x=-0.0119 | y=0.44 x=-0.0084 | y=0.54 x=-0.0009 | y=0.64 x=+0.0091
+//     y=0.74 x=+0.0215 | y=0.823 x=+0.0361 | y=0.8729 x=+0.0515 | tip y=0.8925 x=+0.0704
+//   (The edge curves toward +X with the sori; earlier builds sampled the +X spine by mistake.)
+//   The 9 fallback samples span 0.28..0.89 m from the grip with radial gaps <= 0.10 m (was 4
 //   samples, 0.22 m gaps); nothing samples the guard/ricasso below y=0.28.
 //
 //   Between two ticks the prop moves as a rigid body. The plugin also samples three prop
@@ -36,15 +38,15 @@ namespace vktrace {
 constexpr int kSamples = 9;
 constexpr int kMaxSamples = 32;
 constexpr float kBladeSamples[kSamples][3] = {
-    {0.0180f, 0.2800f, 0.0004f}, // just above the guard
-    {0.0193f, 0.3364f, 0.0008f},
-    {0.0244f, 0.4385f, 0.0012f},
-    {0.0313f, 0.5410f, 0.0014f},
-    {0.0406f, 0.6400f, 0.0016f},
-    {0.0515f, 0.7390f, 0.0018f},
-    {0.0624f, 0.8230f, 0.0020f},
-    {0.0694f, 0.8718f, 0.0020f},
-    {0.0704f, 0.8925f, 0.0020f}, // tip
+    {-0.0150f, 0.2800f, -0.0006f}, // cutting edge (-X side) just above the guard
+    {-0.0119f, 0.3600f, -0.0005f},
+    {-0.0084f, 0.4400f, -0.0003f},
+    {-0.0009f, 0.5400f, 0.0002f},
+    {0.0091f, 0.6400f, 0.0005f},
+    {0.0215f, 0.7400f, 0.0008f},
+    {0.0361f, 0.8230f, 0.0017f},
+    {0.0515f, 0.8729f, 0.0020f},
+    {0.0704f, 0.8925f, 0.0021f}, // tip
 };
 constexpr int kMaxEventsPerWindow = 12;
 

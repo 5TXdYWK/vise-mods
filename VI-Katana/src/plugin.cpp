@@ -20,24 +20,16 @@
 //   emit("vi_katana:pose", { cmd = "stop", ped = <32 hex handle> })   (no ped: stop all)
 //   emit("vi_katana:pose", { cmd = "rate", ped = <32 hex handle>, rate = "1.5" })
 //   emit("vi_katana:pose", { cmd = "hello" })
-//   emit("vi_katana:sfx",  { cmd = "play", name = "pack/swing_01.wav", vol = "0.85", pitch = "1.0" })
-//   emit("vi_katana:sfx",  { cmd = "stop" })
 // Status comes back on "vi_katana:pose_status": ready / prepared / lost / stopped.
 // Clip files live in <runner>/scripts/vi_katana/poses/<clip>.vian (`clip` may contain safe
-// subfolders such as "my_pack/attack_right"); WAVs resolve under scripts/vi_katana/sounds/.
+// subfolders such as "my_pack/attack_right"). Sounds are played by the controller via vise.audio.
 
 #include <vise.hpp>
 
 #include "pose_core.hpp"
 #include "trace_core.hpp"
-#include "sfx_core.hpp"
 
 #include <windows.h>
-#include <objbase.h>
-
-#pragma warning(push, 0)
-#include <xaudio2.h>
-#pragma warning(pop)
 
 #include <algorithm>
 #include <atomic>
@@ -246,38 +238,10 @@ struct Slot {
     int reset_done_cnt = 0;
 };
 
-// ---- sound effects: multi-voice one-shot WAV mixer (script events + tick) ------------------------
-constexpr size_t kMaxSfxVoices = 24;
-
-struct WavSample {
-    std::vector<uint8_t> fmt; // WAVEFORMATEX(+extensible), padded to >= 18 bytes
-    std::vector<uint8_t> data;
-};
-
-struct SfxVoice {
-    IXAudio2SourceVoice* voice = nullptr;
-    std::shared_ptr<const WavSample> sample; // keeps pAudioData alive until the voice is destroyed
-};
-
-struct SfxEngine {
-    std::mutex mtx;
-    IXAudio2* xa = nullptr;
-    IXAudio2MasteringVoice* master = nullptr;
-    bool tried = false;
-    bool ok = false;
-    std::map<std::string, std::shared_ptr<const WavSample>> cache;
-    std::vector<SfxVoice> voices;
-    unsigned long long plays = 0;
-    unsigned long long load_fails = 0;
-    unsigned long long voice_fails = 0;
-};
-
 struct Plugin {
     vise::Host host{nullptr};
     uint64_t base = 0;
-    vise_handle_t hook{}, fast_pose_hook{}, cloth_hook{}, expr_hook{}, dismember_hook{}, tick{}, sub{}, sub_sfx{};
-    SfxEngine sfx;
-    bool sfx_warned = false; // one warning for the first audio failure
+    vise_handle_t hook{}, fast_pose_hook{}, cloth_hook{}, expr_hook{}, dismember_hook{}, tick{}, sub{};
     EvalPoseFn* original = nullptr;
     JobFn* fast_pose_original = nullptr;
     JobFn* cloth_original = nullptr;
@@ -298,7 +262,6 @@ struct Plugin {
     std::vector<Active*> retired;
     std::map<std::string, std::shared_ptr<const Clip>> clips;
     std::wstring poses_dir;
-    std::wstring sounds_dir;
     std::atomic<int> cloth_d2_4{0};
     std::atomic<int> cloth_sig_miss{0};
     std::atomic<int> cloth_resets{0};
@@ -1758,211 +1721,6 @@ bool parse_handle(const std::string& hex, uint8_t out[16])
     return true;
 }
 
-bool sfx_valid_name(const std::string& n)
-{
-    if (n.size() < 5 || n.size() > 200 || n.compare(n.size() - 4, 4, ".wav") != 0 || n[0] == '/')
-        return false;
-    if (n.find("..") != std::string::npos)
-        return false;
-    for (const char c : n) {
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-                        c == '-' || c == '/' || c == '.';
-        if (!ok)
-            return false;
-    }
-    return true;
-}
-
-void sfx_warn(const char* what, long code)
-{
-    if (!g.sfx_warned) {
-        g.sfx_warned = true;
-        plog(VISE_LOG_WARN, "vi-katana: sfx %s failed (%ld); custom sounds stay silent", what, code);
-    }
-}
-
-bool sfx_init_locked()
-{
-    if (g.sfx.tried)
-        return g.sfx.ok;
-    g.sfx.tried = true;
-    if (g.sounds_dir.empty())
-        return false;
-    // XAudio2 lives in the script/event thread's COM apartment; an existing apartment is fine.
-    (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    HRESULT hr = XAudio2Create(&g.sfx.xa, 0, XAUDIO2_DEFAULT_PROCESSOR);
-    if (FAILED(hr) || !g.sfx.xa) {
-        sfx_warn("XAudio2Create", static_cast<long>(hr));
-        g.sfx.xa = nullptr;
-        return false;
-    }
-    hr = g.sfx.xa->CreateMasteringVoice(&g.sfx.master);
-    if (FAILED(hr) || !g.sfx.master) {
-        sfx_warn("CreateMasteringVoice", static_cast<long>(hr));
-        g.sfx.master = nullptr;
-        g.sfx.xa->Release();
-        g.sfx.xa = nullptr;
-        return false;
-    }
-    g.sfx.ok = true;
-    return true;
-}
-
-void sfx_gc_locked()
-{
-    for (size_t i = 0; i < g.sfx.voices.size();) {
-        SfxVoice& sv = g.sfx.voices[i];
-        XAUDIO2_VOICE_STATE st{};
-        sv.voice->GetState(&st, 0);
-        if (st.BuffersQueued == 0) {
-            sv.voice->DestroyVoice();
-            g.sfx.voices.erase(g.sfx.voices.begin() + static_cast<std::ptrdiff_t>(i));
-        } else {
-            ++i;
-        }
-    }
-}
-
-std::shared_ptr<const WavSample> sfx_load_locked(const std::string& name)
-{
-    const auto it = g.sfx.cache.find(name);
-    if (it != g.sfx.cache.end())
-        return it->second;
-    const std::wstring wname(name.begin(), name.end());
-    const std::wstring path = g.sounds_dir + wname;
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        g.sfx.load_fails++;
-        sfx_warn(("open " + name).c_str(), static_cast<long>(GetLastError()));
-        return nullptr;
-    }
-    LARGE_INTEGER size{};
-    bool read_ok = GetFileSizeEx(file, &size) && size.QuadPart > 44 && size.QuadPart <= 16 * 1024 * 1024;
-    std::vector<uint8_t> raw;
-    if (read_ok) {
-        raw.resize(static_cast<size_t>(size.QuadPart));
-        DWORD got = 0;
-        read_ok = ReadFile(file, raw.data(), static_cast<DWORD>(raw.size()), &got, nullptr) && got == raw.size();
-    }
-    CloseHandle(file);
-    vksfx::WavInfo wi{};
-    if (!read_ok || !vksfx::parse_wav(raw.data(), raw.size(), wi)) {
-        g.sfx.load_fails++;
-        sfx_warn(("bad wav " + name).c_str(), 0);
-        return nullptr;
-    }
-    auto sample = std::make_shared<WavSample>();
-    const size_t fsz = std::max<size_t>(18, wi.fmt_size);
-    sample->fmt.assign(fsz, 0);
-    std::memcpy(sample->fmt.data(), wi.fmt, wi.fmt_size);
-    sample->data.assign(wi.data, wi.data + wi.data_size);
-    g.sfx.cache.emplace(name, sample);
-    return sample;
-}
-
-void sfx_play(const std::string& name, float vol, float pitch)
-{
-    if (!sfx_valid_name(name)) {
-        sfx_warn("bad name", 0);
-        return;
-    }
-    std::lock_guard<std::mutex> lock(g.sfx.mtx);
-    if (!sfx_init_locked())
-        return;
-    sfx_gc_locked();
-    std::shared_ptr<const WavSample> sample = sfx_load_locked(name);
-    if (!sample)
-        return;
-    if (g.sfx.voices.size() >= kMaxSfxVoices) {
-        g.sfx.voices.front().voice->DestroyVoice();
-        g.sfx.voices.erase(g.sfx.voices.begin());
-    }
-    IXAudio2SourceVoice* voice = nullptr;
-    HRESULT hr = g.sfx.xa->CreateSourceVoice(&voice, reinterpret_cast<const WAVEFORMATEX*>(sample->fmt.data()));
-    if (FAILED(hr) || !voice) {
-        g.sfx.voice_fails++;
-        sfx_warn(("CreateSourceVoice " + name).c_str(), static_cast<long>(hr));
-        return;
-    }
-    voice->SetVolume(std::fmax(0.0f, std::fmin(2.0f, vol)));
-    if (pitch > 0.0f && pitch != 1.0f)
-        voice->SetFrequencyRatio(std::fmax(0.5f, std::fmin(2.0f, pitch)));
-    XAUDIO2_BUFFER buf{};
-    buf.Flags = XAUDIO2_END_OF_STREAM;
-    buf.AudioBytes = static_cast<UINT32>(sample->data.size());
-    buf.pAudioData = sample->data.data();
-    hr = voice->SubmitSourceBuffer(&buf);
-    if (SUCCEEDED(hr))
-        hr = voice->Start(0);
-    if (FAILED(hr)) {
-        voice->DestroyVoice();
-        g.sfx.voice_fails++;
-        sfx_warn(("start " + name).c_str(), static_cast<long>(hr));
-        return;
-    }
-    g.sfx.voices.push_back(SfxVoice{voice, std::move(sample)});
-    g.sfx.plays++;
-}
-
-void sfx_stop_all()
-{
-    std::lock_guard<std::mutex> lock(g.sfx.mtx);
-    for (SfxVoice& sv : g.sfx.voices)
-        if (sv.voice)
-            sv.voice->DestroyVoice();
-    g.sfx.voices.clear();
-}
-
-void sfx_tick()
-{
-    std::lock_guard<std::mutex> lock(g.sfx.mtx);
-    if (g.sfx.ok)
-        sfx_gc_locked();
-}
-
-void sfx_shutdown()
-{
-    std::lock_guard<std::mutex> lock(g.sfx.mtx);
-    for (SfxVoice& sv : g.sfx.voices)
-        if (sv.voice)
-            sv.voice->DestroyVoice();
-    g.sfx.voices.clear();
-    if (g.sfx.master) {
-        g.sfx.master->DestroyVoice();
-        g.sfx.master = nullptr;
-    }
-    if (g.sfx.xa) {
-        g.sfx.xa->Release();
-        g.sfx.xa = nullptr;
-    }
-    g.sfx.cache.clear();
-    g.sfx.ok = false;
-}
-
-void VISE_CALL on_sfx_event(void*, vise_str_view_t, vise_str_view_t payload)
-{
-    const std::string_view json(payload.data ? payload.data : "", payload.len);
-    const std::string cmd = json_str(json, "cmd");
-    if (cmd == "play") {
-        float vol = 1.0f, pitch = 1.0f;
-        const std::string vs = json_str(json, "vol");
-        if (!vs.empty()) {
-            const float v = std::strtof(vs.c_str(), nullptr);
-            if (v == v && v >= 0.0f)
-                vol = v;
-        }
-        const std::string ps = json_str(json, "pitch");
-        if (!ps.empty()) {
-            const float p = std::strtof(ps.c_str(), nullptr);
-            if (p == p && p > 0.0f)
-                pitch = p;
-        }
-        sfx_play(json_str(json, "name"), vol, pitch);
-    } else if (cmd == "stop") {
-        sfx_stop_all();
-    }
-}
-
 void retire(Active* a)
 {
     if (!a)
@@ -2521,7 +2279,7 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
     const std::string_view json(payload.data ? payload.data : "", payload.len);
     const std::string cmd = json_str(json, "cmd");
     if (cmd == "hello") {
-        status(R"({"cmd":"ready","version":"1.4.0","trace":"1","trace_samples":"1","sfx":"1","api":"2"})");
+        status(R"({"cmd":"ready","version":"1.4.0","trace":"1","trace_samples":"1","api":"2"})");
         return;
     }
     if (cmd == "play") {
@@ -2848,7 +2606,6 @@ void VISE_CALL on_tick(void*, double)
         }
     }
     free_retired();
-    sfx_tick();
 }
 
 bool check_fn(const GameFn& f, const char* name)
@@ -2901,7 +2658,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     for (int up = 0; up < 2; ++up)
         dir = dir.substr(0, dir.find_last_of(L"\\/"));
     g.poses_dir = dir + L"\\scripts\\vi_katana\\poses\\";
-    g.sounds_dir = dir + L"\\scripts\\vi_katana\\sounds\\";
 
     const auto st = api.register_hook(kEvalPoseRva, &on_eval_pose, &g.original, &g.hook, kEvalPoseStart);
     if (st != VISE_OK) {
@@ -2930,7 +2686,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
     api.register_tick(&on_tick, nullptr, &g.tick);
     api.subscribe_event("vi_katana:pose", &on_event, nullptr, &g.sub);
-    api.subscribe_event("vi_katana:sfx", &on_sfx_event, nullptr, &g.sub_sfx);
     plog(VISE_LOG_INFO, "vi-katana: ready (pose pass hooked, fast=%s cloth=%s expr=%s dismember=%s, clips=%ls)",
          fast_ok ? "1" : "0", cloth_ok ? "1" : "0", expr_ok ? "1" : "0", dismember_ok ? "1" : "0",
          g.poses_dir.c_str());
@@ -2939,7 +2694,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
 VISE_PLUGIN_SHUTDOWN(void*)
 {
-    sfx_shutdown();
     if (g.host)
         g.host.log(VISE_LOG_INFO, "vi-katana: shutdown");
 }

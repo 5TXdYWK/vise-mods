@@ -50,7 +50,7 @@ vise.events.emit("vi_katana:register_pack", {
     prop_models = { "my_pack_spear_prop" }, -- streamed prop model name(s), first valid wins
     attach = {
       bone = "SKEL_R_Hand",
-      pos = { 0.015, 0.0, -0.024 },   -- bone-local metres
+      pos = { 0.05, 0.0, -0.024 },   -- bone-local metres
       rot = { 0.0, 180.0, 0.0 },      -- bone-local degrees
     },
     trace_profile = "spear_edge",     -- omit / false = weapon never traces
@@ -201,7 +201,7 @@ to `swing` (attacks) or stay silent (impacts); `Off` is shared by every weapon.
 Up to 24 one-shot voices can overlap; the oldest is cut when full. The selected
 set is saved per weapon; switching weapons does not change another weapon's set.
 
-Audio is mixed by `vi-katana.asi`; the controller sends `vi_katana:sfx` `{ cmd = "play", name, vol }` events. An optional `pitch` field (0.5–2.0, default 1.0) is accepted by the plugin for granular events.
+Sound sets are selected per weapon and played by the controller in-world through VISE spatial audio (`vise.audio.play_at`, with `vi_katana:sfx` broadcast as a cue-only `{ cmd = "play", name, vol, x, y, z }` event; the plugin no longer mixes WAVs). WAV paths in a sound set are relative to `scripts/vi_katana/sounds/` (for example `"pentapox/katana_small_01.wav"` or `"my_pack/swing_01.wav"`); gains and reach come from `SFX_GAIN` / `SFX_NEAR` / `SFX_FAR` in `vi_katana.luau`.
 
 ### Granular events (optional)
 

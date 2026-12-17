@@ -26,7 +26,7 @@ local PACK = {
             carrier = 0xED6E6008, -- native carrier weapon hash (example: Machete)
             carrier_label = "Machete",
             prop_models = { "example_pack_sword_prop" },
-            attach = { bone = "SKEL_R_Hand", pos = { 0.015, 0.0, -0.024 }, rot = { 0.0, 180.0, 0.0 } },
+            attach = { bone = "SKEL_R_Hand", pos = { 0.05, 0.0, -0.024 }, rot = { 0.0, 180.0, 0.0 } },
             trace_profile = "example_edge",
             default_kit = "example_pack_sword_kit",
             default_sound_set = "example_pack_sword_sfx",
