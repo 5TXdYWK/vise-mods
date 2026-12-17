@@ -462,14 +462,14 @@ local MOVE_MIN = 1.0
 -- Hand attachment. Bone-local metres and degrees for ATTACH_ENTITY_TO_ENTITY.
 -- Prop model space: origin at the grip, +Y blade, cutting edge on -X (the thin side;
 -- +X is the thick spine), flats +-Z. Right-hand bone frame from the live hand_diag bind
--- measurements: +X toward the fingers (finger bases sit at x~+0.02), +Y toward the
--- thumb/index side (knuckle row spans y +0.023..-0.022), -Z palmar (thumb sits at
--- z~-0.017). The handle therefore lies along Y and the palm holds it ~2.4 cm on the
--- -Z side under the knuckles (+X 0.015). Rotating 180 deg about Y turns the model's
+-- measurements: +X toward the fingers/palm, +Y toward the thumb/index side (knuckle
+-- row spans y +0.023..-0.022), -Z palmar (thumb sits at z~-0.017). The handle lies
+-- along Y; the grip origin sits mid-palm (x=0.05 m from the wrist-side hand bone
+-- origin, 2.4 cm on the -Z palm side). Rotating 180 deg about Y turns the model's
 -- -X cutting edge to +X (knuckle/forward side); with zero rotation it faced -X, back
 -- toward the wrist.
 local HAND_BONE = "SKEL_R_Hand"
-local HAND_POS = { 0.015, 0.0, -0.024 }
+local HAND_POS = { 0.05, 0.0, -0.024 }
 local HAND_ROT = { 0.0, 180.0, 0.0 }
 -- Streamed prop model name. The katana is cloned from the action-camera donor
 -- as a new model (mods/stream/addon/vi_katana_prop.zdr) with its archetype added
@@ -1267,6 +1267,8 @@ local S = {
     toast = "",
     toast_t = 0.0,
     logged_attack = false,
+    dmg_zeroed = false, -- stock Machete outgoing damage currently zeroed while sword is active
+    dmg_zeroed_ped = nil :: string?, -- player ped whose stock damage modifiers are zeroed
 }
 
 -- Sound effects (swing whooshes + impact hits) ---------------------------------
@@ -1381,7 +1383,37 @@ local function reset_attack_state()
     trace.damage_dealt = 0
 end
 
+-- Stock Machete damage neutralisation --------------------------------------------
+-- While the Katana is active the player's outgoing Machete damage is multiplied by 0
+-- (PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON for the carrier hash and
+-- PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE for MELEE = 2), so the donor Machete hit
+-- detection cannot hurt anyone; only blade-trace contacts deal damage. The trace
+-- handler briefly restores both multipliers to 1.0 around its APPLY_DAMAGE_TO_PED call.
+local DMG_TYPE_MELEE = 2
+
+local function set_stock_damage_zeroed(ped: string?, zero: boolean)
+    if not ped or type(ped) ~= "string" or #ped ~= 16 then
+        return false
+    end
+    local mult = if zero then 0.0 else 1.0
+    local okw = call("PED::_SET_DAMAGE_MODIFIER_FOR_WEAPON", "h,u32,f32->", ped, CARRIER, mult)
+    local okt = call("PED::_SET_DAMAGE_MODIFIER_FOR_DAMAGE_TYPE", "h,i32,f32->", ped, DMG_TYPE_MELEE, mult)
+    return okw or okt
+end
+
+local function restore_stock_damage()
+    if S.dmg_zeroed then
+        local target = S.dmg_zeroed_ped or S.ped
+        if target and exists(target) then
+            set_stock_damage_zeroed(target, false)
+        end
+        S.dmg_zeroed = false
+        S.dmg_zeroed_ped = nil
+    end
+end
+
 local function cleanup(ped: string?, stop_pose: boolean)
+    restore_stock_damage()
     if ped then
         if stop_pose then
             stop_attack_pose(ped)
@@ -1727,6 +1759,12 @@ vise.events.on(TRACE_HIT, function(msg: any)
             gore_apply_ped(target, S.clock)
         end
         if damage > 0 and S.ped then
+            -- our own damage must not be scaled by the zeroed stock-Machete modifiers:
+            -- restore 1.0 for this synchronous damage call and re-zero immediately after
+            local temp_restore = S.dmg_zeroed and S.dmg_zeroed_ped == S.ped
+            if temp_restore then
+                set_stock_damage_zeroed(S.ped, false)
+            end
             local burst = settings.gore_head_explode and hp_before ~= nil and hp_before > 0 and hp_before <= damage
             if burst then
                 call("PED::EXPLODE_PED_HEAD", "h,u32->", target, CARRIER)
@@ -1734,6 +1772,9 @@ vise.events.on(TRACE_HIT, function(msg: any)
             end
             call("PED::APPLY_DAMAGE_TO_PED", "h,i32,i32,h,b,u32->", target, damage, 1, S.ped, false, CARRIER)
             trace.damage_dealt += damage
+            if temp_restore then
+                set_stock_damage_zeroed(S.ped, true)
+            end
             local okh1, hp1 = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
             if hp_before ~= nil and okh1 and type(hp1) == "number" then
                 hp_log = string.format(" hp=%d->%d%s", hp_before, hp1, if burst then " head_burst" else "")
@@ -2268,6 +2309,7 @@ local function tick(dt: number)
         shop_buy()
     end
     if not ped or not exists(ped) then
+        restore_stock_damage()
         if S.pose_owned or S.weapon_hidden or prop.obj or prop.pending then
             cleanup(ped, true)
         end
@@ -2277,6 +2319,7 @@ local function tick(dt: number)
 
     local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
     if okdead and dead == true then
+        restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
             cleanup(ped, true)
         end
@@ -2289,6 +2332,7 @@ local function tick(dt: number)
         spawn_enable()
     end
     if not settings.enabled then
+        restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
             cleanup(ped, true)
         end
@@ -2332,6 +2376,7 @@ local function tick(dt: number)
     hide_stock_weapon(ped, carrier and prop_ready, S.clock)
 
     if not carrier then
+        restore_stock_damage()
         if S.pose_owned or S.attack then
             if S.pose_owned then
                 pose_stop(ped)
@@ -2344,6 +2389,12 @@ local function tick(dt: number)
         S.combo_step = 0
         sweep_props(S.clock)
         return
+    end
+    if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
+        if set_stock_damage_zeroed(ped, true) then
+            S.dmg_zeroed = true
+            S.dmg_zeroed_ped = ped
+        end
     end
 
     local charge_intro_pending = active_kit.mode == "graph" and S.attack and S.attack.kind == "charge_intro"
