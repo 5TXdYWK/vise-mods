@@ -5,7 +5,7 @@ local T = require("vise_test")
 
 local CARRIER = 0xED6E6008
 
-T.test("F4 spawns/enables the Katana once without duplicating the request", function()
+T.test("F4 enables the Katana once: equips an owned carrier directly and does not repeat", function()
     T.fake("PLAYER::PLAYER_PED_ID", "h", 7)
     T.fake("ENTITY::DOES_ENTITY_EXIST", "b", true)
     T.fake("ENTITY::IS_ENTITY_DEAD", "b", false)
@@ -23,11 +23,12 @@ T.test("F4 spawns/enables the Katana once without duplicating the request", func
 
     T.press("F4")
     T.wait(120)
-    local calls = T.calls("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32")
-    T.equal(#calls, 1)
-    T.equal(calls[1][2], CARRIER)
-    T.equal(calls[1][3], 1)
+    T.equal(#T.calls("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32"), 0, "owned carrier skips the async give helper")
+    local eq = T.calls("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32")
+    T.equal(#eq, 1)
+    T.equal(eq[1][2], CARRIER)
+    T.equal(eq[1][3], true)
 
     T.wait(200) -- F4 press was one tick; no repeated requests
-    T.equal(#T.calls("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32"), 1)
+    T.equal(#T.calls("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32"), 1)
 end)

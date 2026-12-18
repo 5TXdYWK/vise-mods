@@ -33,7 +33,7 @@ local PACK = {
             defaults = { trace_hit_damage = 25, trace_damage = 0, gore = true, gore_head_explode = true, hit_reaction = true, hit_ragdoll = false, engine_hits = false },
             -- Opt in per stat (all default false): health = Strength damage 50%-100%,
             -- stamina = Cardio animation speed 90%-110% + per-attack stamina cost,
-            -- focus = Focus level 3+ brief world slowdown (1 s at level 3, 3 s at level 4).
+            -- focus = sword-trace kill triggers brief world slowdown (temporary testing: any Focus level = 4 s).
             scaling = { health = false, stamina = false, focus = false },
             price = 50,
         },

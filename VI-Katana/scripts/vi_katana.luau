@@ -97,6 +97,8 @@ local FOCUS_WORLD_SCALE = 0.05 -- Quicksilver-style world slowdown while Focus i
 local FOCUS_COOLDOWN = 6.0 -- seconds after a Focus slowdown before the next one can trigger
 local FOCUS_FX_DESATURATION = vise.joaat("postfx_desaturation")
 local FOCUS_FX_DESAT_FACTOR = 0.55 -- scale the game's own desaturation while Focus slow-mo runs
+local FOCUS_FX_FADE_IN = 0.2 -- seconds to fade the visual effect in
+local FOCUS_FX_FADE_OUT = 0.3 -- seconds to fade it out after focus stops
 local FOCUS_AUDIO_SLOWMO_MODE = 0xD6D358F3 -- joaat("SLOWMO_T1_RAYFIRE_EXPLOSION")
 
 -- Moveset kits. Each kit is self-contained: stable id (saved in settings), menu
@@ -1373,6 +1375,11 @@ local function current_weapon(ped: string): number?
 end
 
 local function grant_carrier(ped: string): boolean
+    if carrier_owned(ped) then
+        -- Already owned: equip directly. Avoids the async give helper on F4/re-enable.
+        call("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->", ped, active_weapon.carrier, true, 0, false, false, 4)
+        return true
+    end
     local ok, accepted = call("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32->i32", ped, active_weapon.carrier, 1)
     return ok and accepted ~= 0 and accepted ~= false
 end
@@ -1445,6 +1452,7 @@ end
 
 prop = {
     obj = nil,       -- attached custom prop handle
+    stored = nil,    -- detached hidden prop kept for reuse (avoids repeated async spawn)
     pending = nil,   -- { x, y, z, h, at }
     attach_ok = false, -- the game confirmed ATTACH_ENTITY_TO_ENTITY on a later tick
     pin_at = 0.0,
@@ -1566,6 +1574,36 @@ end
 
 -- `want` true: keep a prop attached to the player's hand. false: remove it and
 -- keep track of any spawn still in flight so it is deleted when it arrives.
+local function model_suffix_matches(obj: string, h: string?): boolean
+    if not h then
+        return false
+    end
+    local okm, model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", obj)
+    return okm and type(model) == "string" and string.sub(string.upper(model), -8) == string.sub(string.upper(h), -8)
+end
+
+local function stash_prop(obj: string)
+    if not exists(obj) then
+        prop.stored = nil
+        return
+    end
+    call("ENTITY::DETACH_ENTITY", "h,b,b->", obj, true, true)
+    call("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", obj, false, false, false)
+    call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", obj, false)
+    call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", obj, true)
+    if prop.stored and prop.stored ~= obj then
+        delete_object(prop.stored)
+    end
+    prop.stored = obj
+end
+
+local function discard_stored_prop()
+    if prop.stored then
+        delete_object(prop.stored)
+        prop.stored = nil
+    end
+end
+
 local function tick_prop(ped: string, want: boolean, clock: number): boolean
     if not want then
         if prop.pending then
@@ -1573,7 +1611,7 @@ local function tick_prop(ped: string, want: boolean, clock: number): boolean
             prop.pending = nil
         end
         if prop.obj then
-            delete_object(prop.obj)
+            stash_prop(prop.obj)
             prop.obj = nil
         end
         prop.attach_ok = false
@@ -1607,6 +1645,31 @@ local function tick_prop(ped: string, want: boolean, clock: number): boolean
             return prop.attach_ok
         else
             return true
+        end
+    end
+
+    if prop.stored and clock >= prop.retry_at then
+        local o = prop.stored
+        local _, h = valid_model()
+        if not exists(o) then
+            prop.stored = nil
+        elseif not model_suffix_matches(o, h) then
+            delete_object(o)
+            prop.stored = nil
+        else
+            call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", o, false)
+            if attach_prop(ped, o, clock) then
+                call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", o, true)
+                prop.obj = o
+                prop.stored = nil
+                prop.attach_ok = false
+                prop.pin_tries = 0
+                return false
+            end
+            call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", o, false)
+            call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", o, true)
+            prop.retry_at = clock + 0.25
+            return false
         end
     end
 
@@ -1716,7 +1779,12 @@ local S = {
     focus_until = 0.0,
     focus_next = 0.0,
     focus_fx_held = false,
+    focus_fx_alpha = 0.0,
+    focus_fx_target = 0.0,
+    focus_fx_warned = false,
     focus_audio_held = false,
+    trace_victims = {},
+    last_stats = nil :: string?,
 }
 
 -- Stat scaling / focus helpers ------------------------------------------------
@@ -1795,6 +1863,13 @@ local function update_stat_levels(ped: string)
     S.strength_level = if want_health then read_skill_level(STAT_SKILLS.strength, scope) else nil
     S.cardio_level = if want_stamina then read_skill_level(STAT_SKILLS.cardio, scope) else nil
     S.focus_level = if want_focus then read_skill_level(STAT_SKILLS.focus, scope) else nil
+    if settings.debug_overlay then
+        local sig = tostring(S.strength_level) .. "/" .. tostring(S.cardio_level) .. "/" .. tostring(S.focus_level)
+        if S.last_stats ~= sig then
+            S.last_stats = sig
+            vise.log(TAG .. "stats strength=" .. tostring(S.strength_level) .. " cardio=" .. tostring(S.cardio_level) .. " focus=" .. tostring(S.focus_level))
+        end
+    end
 end
 
 local function strength_damage_multiplier(): number
@@ -1823,26 +1898,64 @@ local function focus_slowdown_duration(): number
     if not weapon_scaling("focus") then
         return 0.0
     end
-    local level = S.focus_level
-    if type(level) ~= "number" then
-        return 0.0
-    end
-    if level >= 3 then
-        return 3.0
-    elseif level >= 2 then
-        return 1.0
-    end
-    return 0.0
+    -- Temporary testing rule: any Focus level (even unreadable) triggers a 4 s slowdown.
+    return 4.0
 end
 
-local function focus_fx_clear()
+local function focus_audio_stop()
+    if S.focus_audio_held then
+        S.focus_audio_held = false
+        call("AUDIO::DEACTIVATE_AUDIO_SLOWMO_MODE", "u32->", FOCUS_AUDIO_SLOWMO_MODE)
+    end
+end
+
+local function focus_fx_hard_clear()
+    focus_audio_stop()
+    S.focus_fx_target = 0.0
+    S.focus_fx_alpha = 0.0
     if S.focus_fx_held then
         S.focus_fx_held = false
         call("VISE::_CLEAR_TIMECYCLE_VAR_OVERRIDE", "u32->b", FOCUS_FX_DESATURATION)
     end
-    if S.focus_audio_held then
-        S.focus_audio_held = false
-        call("AUDIO::DEACTIVATE_AUDIO_SLOWMO_MODE", "u32->", FOCUS_AUDIO_SLOWMO_MODE)
+end
+
+-- Per-tick visual fade: 0 -> 1 over FOCUS_FX_FADE_IN while Focus is active,
+-- then 1 -> 0 over FOCUS_FX_FADE_OUT after focus_stop() before clearing.
+local function focus_fx_tick(step: number)
+    local target = S.focus_fx_target
+    local alpha = S.focus_fx_alpha
+    if target <= 0.0 and alpha <= 0.0 and not S.focus_fx_held then
+        return
+    end
+    local dt = if step > 0 and step < 0.5 then step else 1 / 60
+    if target > alpha then
+        alpha = math.min(target, alpha + dt / FOCUS_FX_FADE_IN)
+    elseif target < alpha then
+        alpha = math.max(target, alpha - dt / FOCUS_FX_FADE_OUT)
+    end
+    S.focus_fx_alpha = alpha
+    if alpha <= 0.001 then
+        S.focus_fx_alpha = 0.0
+        if S.focus_fx_held then
+            S.focus_fx_held = false
+            call("VISE::_CLEAR_TIMECYCLE_VAR_OVERRIDE", "u32->b", FOCUS_FX_DESATURATION)
+        end
+        return
+    end
+    local ok, base = call("VISE::_GET_TIMECYCLE_VAR", "u32->f32", FOCUS_FX_DESATURATION)
+    if not ok or type(base) ~= "number" or base ~= base then
+        if not S.focus_fx_warned then
+            S.focus_fx_warned = true
+            vise.log(TAG .. string.format("focus visual GET_TIMECYCLE_VAR failed (ok=%s base=%s)", tostring(ok), tostring(base)))
+        end
+        return
+    end
+    local factor = 1.0 + (FOCUS_FX_DESAT_FACTOR - 1.0) * clamp(alpha, 0.0, 1.0)
+    local ok2, held = call("VISE::_SET_TIMECYCLE_VAR_OVERRIDE", "u32,f32->b", FOCUS_FX_DESATURATION, base * factor)
+    S.focus_fx_held = ok2 and held == true
+    if not S.focus_fx_held and not S.focus_fx_warned then
+        S.focus_fx_warned = true
+        vise.log(TAG .. string.format("focus visual desaturation override failed (base=%s ok=%s)", tostring(base), tostring(ok2)))
     end
 end
 
@@ -1850,20 +1963,14 @@ local function focus_fx_apply()
     if not S.focus_audio_held then
         local ok_a = call("AUDIO::ACTIVATE_AUDIO_SLOWMO_MODE", "u32->", FOCUS_AUDIO_SLOWMO_MODE)
         S.focus_audio_held = ok_a
+        vise.log(TAG .. string.format("focus audio slow-mo mode 0x%X %s", FOCUS_AUDIO_SLOWMO_MODE, if ok_a then "requested" else "failed"))
     end
-    if S.focus_fx_held then
-        return
-    end
-    local ok, base = call("VISE::_GET_TIMECYCLE_VAR", "u32->f32", FOCUS_FX_DESATURATION)
-    if not ok or type(base) ~= "number" or base ~= base then
-        return
-    end
-    local ok2, held = call("VISE::_SET_TIMECYCLE_VAR_OVERRIDE", "u32,f32->b", FOCUS_FX_DESATURATION, base * FOCUS_FX_DESAT_FACTOR)
-    S.focus_fx_held = ok2 and held == true
+    S.focus_fx_target = 1.0
 end
 
 local function focus_stop()
-    focus_fx_clear()
+    focus_audio_stop()
+    S.focus_fx_target = 0.0
     if S.focus_active then
         S.focus_active = false
         S.focus_until = 0.0
@@ -1871,9 +1978,12 @@ local function focus_stop()
     end
 end
 
-local function focus_start()
+local function focus_start(force: boolean?)
     local duration = focus_slowdown_duration()
-    if duration <= 0 or S.focus_active or S.clock < S.focus_next then
+    if duration <= 0 or S.focus_active or (not force and S.clock < S.focus_next) then
+        if settings.debug_overlay and duration > 0 then
+            vise.log(TAG .. string.format("focus not started (active=%s cooldown=%.2fs)", tostring(S.focus_active), math.max(0.0, S.focus_next - S.clock)))
+        end
         return
     end
     S.focus_active = true
@@ -1888,11 +1998,40 @@ local function focus_start()
     if ok then
         focus_fx_apply()
         if settings.debug_overlay then
-            vise.log(TAG .. string.format("focus slow-mo %.2fs (level %d, world %.2fx)", duration, (tonumber(S.focus_level) or 2) + 1, FOCUS_WORLD_SCALE))
+            vise.log(TAG .. string.format("focus slow-mo %.2fs on sword-trace kill (level %d, world %.2fx)", duration, (tonumber(S.focus_level) or 2) + 1, FOCUS_WORLD_SCALE))
         end
     else
         S.focus_active = false
         S.focus_until = 0.0
+    end
+end
+
+-- Watch a ped hit by a sword trace for delayed death (damage/ragdoll can resolve
+-- on a later frame), then trigger Focus. Cleared after 1.5 s.
+local function tick_trace_victim_watch(now: number)
+    local died = false
+    for target, until_t in pairs(S.trace_victims) do
+        if now > until_t or not exists(target) then
+            S.trace_victims[target] = nil
+        else
+            local okd, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", target)
+            if okd and dead == true then
+                S.trace_victims[target] = nil
+                died = true
+            elseif okd and dead == false then
+                local okh, hp = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
+                if okh and type(hp) == "number" and hp <= 0 then
+                    S.trace_victims[target] = nil
+                    died = true
+                end
+            end
+        end
+    end
+    if died and weapon_scaling("focus") then
+        if settings.debug_overlay then
+            vise.log(TAG .. "focus victim died after sword trace; triggering Focus")
+        end
+        focus_start()
     end
 end
 
@@ -1908,9 +2047,6 @@ local function on_attack_clip(ped: string, def: any, duration: number)
             cost = cost * max_stam
         end
         call("PED::CHANGE_PED_STAMINA", "h,f32->b", ped, -cost)
-    end
-    if weapon_scaling("focus") then
-        focus_start()
     end
 end
 
@@ -2192,6 +2328,7 @@ end
 
 local function cleanup(ped: string?, stop_pose: boolean)
     focus_stop()
+    S.trace_victims = {}
     restore_stock_melee()
     restore_stock_damage()
     if ped then
@@ -2545,6 +2682,7 @@ vise.events.on(TRACE_HIT, function(msg: any)
             end
         end
         local lethal = damage > 0 and hp_before ~= nil and hp_before > 0 and hp_before <= damage
+        local killed = false
         if weapon_pref_get("gore") then
             gore_apply_ped(target, S.clock)
         end
@@ -2570,6 +2708,23 @@ vise.events.on(TRACE_HIT, function(msg: any)
                 hp_log = string.format(" hp=%d->%d%s", hp_before, hp1, if burst then " head_burst" else "")
             elseif burst then
                 hp_log = " head_burst"
+            end
+            if hp_before ~= nil and hp_before > 0 then
+                killed = lethal or (okh1 and type(hp1) == "number" and hp1 <= 0)
+            end
+            if not killed then
+                local okdead1, dead1 = call("ENTITY::IS_ENTITY_DEAD", "h->b", target)
+                killed = okdead1 and dead1 == true
+            end
+        end
+        if damage > 0 and hp_before ~= nil and hp_before > 0 then
+            if killed then
+                S.trace_victims[target] = nil
+                if weapon_scaling("focus") then
+                    focus_start()
+                end
+            else
+                S.trace_victims[target] = S.clock + 1.5
             end
         end
         local power = msg.power == 1 or msg.power == "1" or msg.power == true
@@ -3720,6 +3875,7 @@ local function tick(dt: number)
     if not vise.native.available() then
         return
     end
+    focus_fx_tick(step)
     hello_tick(step)
 
     local ped = player_ped()
@@ -3822,6 +3978,7 @@ local function tick(dt: number)
     end
     update_audio_listener()
     update_stat_levels(ped)
+    tick_trace_victim_watch(S.clock)
     suppress_power_defaults()
     tick_reaction_dict(S.clock)
     if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
@@ -4033,6 +4190,11 @@ if MenuBridge then
             refresh_labels()
             toast("Trace bonus damage: " .. tostring(nextv) .. " HP")
         end)
+        page:add_action("test_focus", "Test Focus slow-mo (4 s)", "TEST: immediately triggers the Focus slowdown and its visual/audio feedback for 4 seconds.", function()
+            focus_stop()
+            S.focus_next = 0.0
+            focus_start(true)
+        end)
         page:add_action("status", "Log weapon status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
                 "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s) weapon=%s scale=%d/%d/%d stats=%s/%s/%s focus=%s",
@@ -4152,6 +4314,8 @@ vise.on_unload(function(reason: string)
         return
     end
     cleanup(S.ped, true)
+    discard_stored_prop()
+    focus_fx_hard_clear()
 end)
 
 vise.log(TAG .. string.format("ready: %s weapon mode on the %s slot (kit %s, standalone VISE plugin)",

@@ -127,6 +127,132 @@ using BoneIndexFn = int(void* ped, uint32_t tag);
 using ParentOfFn = int(void* state, int bone);
 using DismemberChanceFn = float(const void* context, const void* weapon_key, float incoming);
 
+// ---- temporary hit-reaction instrumentation (remove after live diagnosis) -----------------------
+void plog(vise_log_level_t lvl, const char* fmt, ...);
+constexpr uint64_t kDbgHitResponseRva = 0x01F9ED70u;
+constexpr uint8_t kDbgHitResponseStart[] = {0x56, 0x57, 0x48, 0x81, 0xEC, 0x88, 0x00, 0x00, 0x00, 0x48, 0x89, 0xCF};
+constexpr uint64_t kDbgWeaponEventRva = 0x02B831E0u;
+constexpr uint8_t kDbgWeaponEventStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x50, 0x02};
+constexpr uint64_t kDbgHitCheckRva = 0x026D0830u;
+constexpr uint8_t kDbgHitCheckStart[] = {0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x4D, 0x8B, 0x30, 0x48, 0x89, 0xD6};
+constexpr uint64_t kDbgPedEventRva = 0x00DA3D50u;
+constexpr uint8_t kDbgPedEventStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xD8};
+constexpr uint64_t kDbgReaction620Rva = 0x01476620u;
+constexpr uint8_t kDbgReaction620Start[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53};
+constexpr uint64_t kDbgReaction7c0Rva = 0x043BF7C0u;
+constexpr uint8_t kDbgReaction7c0Start[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD7};
+using DbgHitResponseFn = void(void* hit, void* ped, void* source, uint64_t flags, uint32_t a5, uint64_t a6, uint64_t a7);
+using DbgWeaponEventFn = void(void* ped, uint32_t a2, void* a3);
+using DbgHitCheckFn = void(void* ped, void* dmg, void* hit24);
+using DbgPedEventFn = int32_t(void* ped, void* ev);
+using DbgReaction620Fn = void(void* ped, void* params);
+using DbgReaction7c0Fn = void(uint32_t ped_index, void* params);
+DbgHitResponseFn* g_dbg_hit_response_original = nullptr;
+DbgWeaponEventFn* g_dbg_weapon_event_original = nullptr;
+DbgHitCheckFn* g_dbg_hit_check_original = nullptr;
+DbgPedEventFn* g_dbg_ped_event_original = nullptr;
+DbgReaction620Fn* g_dbg_reaction620_original = nullptr;
+DbgReaction7c0Fn* g_dbg_reaction7c0_original = nullptr;
+std::atomic<uint64_t> g_dbg_until_ms{0};
+std::atomic<uint32_t> g_dbg_hit_n{0}, g_dbg_check_n{0}, g_dbg_event_n{0}, g_dbg_r620_n{0}, g_dbg_r7c0_n{0}, g_dbg_weapon_n{0};
+
+bool dbg_recent()
+{
+    return GetTickCount64() <= g_dbg_until_ms.load(std::memory_order_relaxed);
+}
+int dbg_ped_index(const void* ped)
+{
+    return ped ? *reinterpret_cast<const int*>(static_cast<const uint8_t*>(ped) + 0x9c) : -1;
+}
+
+void dbg_on_hit_response(void* hit, void* ped, void* source, uint64_t flags, uint32_t a5, uint64_t a6, uint64_t a7)
+{
+    g_dbg_until_ms.store(GetTickCount64() + 2500, std::memory_order_relaxed);
+    if (g_dbg_hit_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        const uint8_t* h = static_cast<const uint8_t*>(hit);
+        const uint64_t h18 = h ? *reinterpret_cast<const uint64_t*>(h + 0x18) : 0;
+        const uint64_t h38 = h ? *reinterpret_cast<const uint64_t*>(h + 0x38) : 0;
+        const float h40 = h ? *reinterpret_cast<const float*>(h + 0x40) : 0.0f;
+        const int h20 = h ? *reinterpret_cast<const int*>(h + 0x20) : 0;
+        plog(VISE_LOG_INFO,
+             "vi-katana dbg: hit1970 ped=%d flags=0x%llx h18=0x%llx h38=0x%llx h40=%.3f h_ped=%d a5=%u a6=0x%llx",
+             dbg_ped_index(ped), static_cast<unsigned long long>(flags), static_cast<unsigned long long>(h18),
+             static_cast<unsigned long long>(h38), h40, h20, a5, static_cast<unsigned long long>(a6));
+    }
+    if (g_dbg_hit_response_original)
+        g_dbg_hit_response_original(hit, ped, source, flags, a5, a6, a7);
+}
+
+void dbg_on_weapon_event(void* ped, uint32_t a2, void* a3)
+{
+    if (g_dbg_weapon_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        const uint8_t* p = static_cast<const uint8_t*>(a3);
+        plog(VISE_LOG_INFO, "vi-katana dbg: weapevent ped=%d a2=%u a3b0=%02x a3b8=%08x", dbg_ped_index(ped), a2,
+             p ? p[0] : 0, p ? *reinterpret_cast<const uint32_t*>(p + 0xb8) : 0);
+    }
+    if (g_dbg_weapon_event_original)
+        g_dbg_weapon_event_original(ped, a2, a3);
+}
+
+void dbg_on_hit_check(void* ped, void* dmg, void* hit24)
+{
+    const uint8_t* h = static_cast<const uint8_t*>(hit24) - 24;
+    const uint64_t h10 = *reinterpret_cast<const uint64_t*>(h + 0x10);
+    const uint64_t h18 = *reinterpret_cast<const uint64_t*>(h + 0x18);
+    const uint8_t* d = static_cast<const uint8_t*>(dmg);
+    const uint8_t d8 = d[8], d9 = d[9], da = d[0xa], dc = d[0xc], dd = d[0xd];
+    const float d14 = *reinterpret_cast<const float*>(d + 0x14);
+    const float d1c = *reinterpret_cast<const float*>(d + 0x1c);
+    const uint64_t d48 = *reinterpret_cast<const uint64_t*>(d + 0x48);
+    if (g_dbg_hit_check_original)
+        g_dbg_hit_check_original(ped, dmg, hit24);
+    if (g_dbg_check_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        plog(VISE_LOG_INFO,
+             "vi-katana dbg: hitcheck ped=%d flags=0x%llx h18=0x%llx d8=%02x d9=%02x da=%02x dc=%02x dd=%02x d14=%.3f d1c=%.3f d48=0x%llx -> dd=%02x(bit20=%d)",
+             dbg_ped_index(ped), static_cast<unsigned long long>(h10), static_cast<unsigned long long>(h18), d8, d9, da, dc,
+             dd, d14, d1c, static_cast<unsigned long long>(d48), d[0xd], (d[0xd] & 0x20) ? 1 : 0);
+    }
+}
+
+int32_t dbg_on_ped_event(void* ped, void* ev)
+{
+    const uint8_t* e = static_cast<const uint8_t*>(ev);
+    const uint32_t type = e ? *reinterpret_cast<const uint32_t*>(e + 0x10) : 0;
+    const bool interesting = type == 662 || type == 39 || type == 160 || type == 165 || type == 259 || type == 260 ||
+                             type == 621 || type == 641 || type == 642 || type == 258 || type == 235;
+    const bool log = e && interesting && (dbg_recent() || type == 662);
+    if (log && g_dbg_event_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        plog(VISE_LOG_INFO, "vi-katana dbg: pedevent ped=%d type=%u recent=%d e_c0=%08x e_d0=%08x", dbg_ped_index(ped),
+             type, dbg_recent() ? 1 : 0, *reinterpret_cast<const uint32_t*>(e + 0xc0),
+             *reinterpret_cast<const uint32_t*>(e + 0xd0));
+    }
+    return g_dbg_ped_event_original ? g_dbg_ped_event_original(ped, ev) : 0;
+}
+
+void dbg_on_reaction620(void* ped, void* params)
+{
+    if (dbg_recent() && g_dbg_r620_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        const uint8_t* p = static_cast<const uint8_t*>(params);
+        plog(VISE_LOG_INFO, "vi-katana dbg: r620 ped=%d p0=%u a1=%.3f a2=%.3f zone=%u class=%u b1d=%u b1f=%u p20=%u",
+             dbg_ped_index(ped), *reinterpret_cast<const uint32_t*>(p), *reinterpret_cast<const float*>(p + 4),
+             *reinterpret_cast<const float*>(p + 8), *reinterpret_cast<const uint32_t*>(p + 0xc),
+             *reinterpret_cast<const uint32_t*>(p + 0x18), p[0x1d], p[0x1f], *reinterpret_cast<const uint32_t*>(p + 0x20));
+    }
+    if (g_dbg_reaction620_original)
+        g_dbg_reaction620_original(ped, params);
+}
+
+void dbg_on_reaction7c0(uint32_t ped_index, void* params)
+{
+    if (dbg_recent() && g_dbg_r7c0_n.fetch_add(1, std::memory_order_relaxed) < 200) {
+        const uint8_t* p = static_cast<const uint8_t*>(params);
+        plog(VISE_LOG_INFO, "vi-katana dbg: r7c0 ped=%u b0=%u b1=%u f4=%.3f f8=%.3f", ped_index, p[0], p[1],
+             *reinterpret_cast<const float*>(p + 4), *reinterpret_cast<const float*>(p + 8));
+    }
+    if (g_dbg_reaction7c0_original)
+        g_dbg_reaction7c0_original(ped_index, params);
+}
+
 enum PassKind : int { kPassPose = 0, kPassCloth = 1, kPassExpr = 2, kPassFastPose = 3 };
 
 constexpr float kBlendIn = 0.30f;
@@ -2785,6 +2911,31 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         dismember_ok = true;
     else
         plog(VISE_LOG_WARN, "vi-katana: dismemberment chance not hooked");
+
+    // Temporary hit-reaction diagnostics (remove once the engine reaction path is verified live).
+    int dbg_hooks = 0;
+    {
+        vise_handle_t h{};
+        if (api.register_hook(kDbgHitResponseRva, &dbg_on_hit_response, &g_dbg_hit_response_original, &h,
+                              kDbgHitResponseStart) == VISE_OK)
+            ++dbg_hooks;
+        if (api.register_hook(kDbgWeaponEventRva, &dbg_on_weapon_event, &g_dbg_weapon_event_original, &h,
+                              kDbgWeaponEventStart) == VISE_OK)
+            ++dbg_hooks;
+        if (api.register_hook(kDbgHitCheckRva, &dbg_on_hit_check, &g_dbg_hit_check_original, &h,
+                              kDbgHitCheckStart) == VISE_OK)
+            ++dbg_hooks;
+        if (api.register_hook(kDbgPedEventRva, &dbg_on_ped_event, &g_dbg_ped_event_original, &h,
+                              kDbgPedEventStart) == VISE_OK)
+            ++dbg_hooks;
+        if (api.register_hook(kDbgReaction620Rva, &dbg_on_reaction620, &g_dbg_reaction620_original, &h,
+                              kDbgReaction620Start) == VISE_OK)
+            ++dbg_hooks;
+        if (api.register_hook(kDbgReaction7c0Rva, &dbg_on_reaction7c0, &g_dbg_reaction7c0_original, &h,
+                              kDbgReaction7c0Start) == VISE_OK)
+            ++dbg_hooks;
+        plog(VISE_LOG_INFO, "vi-katana: hit-reaction debug hooks registered (%d/6)", dbg_hooks);
+    }
 
     api.register_tick(&on_tick, nullptr, &g.tick);
     api.subscribe_event("vi_katana:pose", &on_event, nullptr, &g.sub);

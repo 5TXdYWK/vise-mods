@@ -131,7 +131,8 @@ T.test("switching away removes the prop and restores the stock weapon", function
     end
     T.truthy(restored, "attach point visibility was not restored")
     T.truthy(#T.calls("ENTITY::DETACH_ENTITY", "h,b,b") >= 1)
-    T.truthy(#T.calls("OBJECT::DELETE_OBJECT", "buf") >= 1)
+    local pv = T.calls("ENTITY::SET_ENTITY_VISIBLE", "h,b")
+    T.truthy(#pv >= 1 and pv[#pv][2] == false, "switched-away prop is stashed hidden")
 end)
 
 T.test("no new play while the weapon is holstered", function()
