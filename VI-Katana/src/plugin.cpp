@@ -28,6 +28,7 @@
 
 #include "pose_core.hpp"
 #include "trace_core.hpp"
+#include "focus_core.hpp"
 
 #include <windows.h>
 
@@ -80,6 +81,8 @@ constexpr uint64_t kNatStartSyncLosProbe = 0x5CE1AA79C886F927ull;           // v
 constexpr uint64_t kNatGetShapeTestResult = 0xAEF704E212175383ull;           // i32,ptr,ptr,ptr,ptr,b->u32
 constexpr uint64_t kNatGetEntityType = 0x5B994B1F68096953ull;               // h->u32 (1 ped, 2 vehicle, 3 object)
 constexpr uint64_t kNatSetEntityVelocity = 0x91692E90E3664484ull;         // h,v3-> (m/s knockback)
+constexpr uint64_t kNatSetTimeScale = 0xAF7AB7A9697D509Full;              // f32-> global time scale
+constexpr uint64_t kNatGetScriptTimeScale = 0xAC6FA54338A21472ull;        // ->f32 previous script scale
 constexpr int kTraceMaxEventsPerWindow = vktrace::kMaxEventsPerWindow;
 using TraceVec3 = vktrace::Vec3w;
 
@@ -241,6 +244,7 @@ struct Slot {
 struct Plugin {
     vise::Host host{nullptr};
     uint64_t base = 0;
+    std::size_t image_size = 0;
     vise_handle_t hook{}, fast_pose_hook{}, cloth_hook{}, expr_hook{}, dismember_hook{}, tick{}, sub{};
     EvalPoseFn* original = nullptr;
     JobFn* fast_pose_original = nullptr;
@@ -268,6 +272,14 @@ struct Plugin {
     std::atomic<int> npc_cloth_hits{0};
     bool motion_warned = false; // native invoke failure logged once (root motion)
     bool trace_warned = false;  // native invoke failure logged once (blade trace)
+    std::atomic<int> slowmo_want{0};
+    std::atomic<float> slowmo_scale{0.05f};
+    std::atomic<uint64_t> slowmo_until_ms{0};
+    bool slowmo_applied = false;
+    uint64_t slowmo_next_apply_ms = 0;
+    float slowmo_prev_scale = 1.0f;
+    bool slowmo_warned = false;
+    vikatana::slowmo::FocusEngine slowmo;
 };
 Plugin g;
 
@@ -1951,8 +1963,9 @@ void trace_emit(TraceSlot& ts, const Active* a, int sample, const char* kind, co
     }
     char buf[640];
     std::snprintf(buf, sizeof(buf),
-                  R"({"cmd":"hit","swing":"%s","clip":"%s","kind":"%s","entity":"%s","x":%.3f,"y":%.3f,"z":%.3f,"nx":%.3f,"ny":%.3f,"nz":%.3f,"sample":%d,"u":%.4f,"speed":%.1f})",
-                  ts.swing.c_str(), a->clip_name.c_str(), kind, enthex, p.x, p.y, p.z, n.x, n.y, n.z, sample, u, speed);
+                  R"({"cmd":"hit","swing":"%s","clip":"%s","kind":"%s","entity":"%s","x":%.3f,"y":%.3f,"z":%.3f,"nx":%.3f,"ny":%.3f,"nz":%.3f,"sample":%d,"u":%.4f,"speed":%.1f,"power":%d})",
+                  ts.swing.c_str(), a->clip_name.c_str(), kind, enthex, p.x, p.y, p.z, n.x, n.y, n.z, sample, u, speed,
+                  ts.power ? 1 : 0);
     g.host.emit_event("vi_katana:trace_hit", buf, VISE_EVENT_EMIT_NONE);
 }
 
@@ -1960,9 +1973,9 @@ void push_stagger(const vise::NativeHandle& ent, const vktrace::V3f& from3, cons
 {
     if (!g.host.has_natives())
         return;
-    // Apply a short knockback along the blade sweep direction. `_REQUEST_RAGDOLL_FOR_PED`
-    // (script ragdoll task) was tried first and left ambient NPCs in a T-pose for the task
-    // duration, and `_TRIGGER_PED_FLINCH_AT_COORD` is an AI reaction cue that did not play.
+    // Apply a short knockback along the blade sweep direction. The controller's
+    // `hit_ragdoll` pref owns the scripted ragdoll (`PED::_REQUEST_RAGDOLL_FOR_PED`),
+    // and its `hit_reaction` pref plays the hit-react clip; this shove is always on.
     vktrace::V3f dir;
     if (!vktrace::vnorm(vktrace::vsub(to3, from3), dir))
         return;
@@ -2231,11 +2244,16 @@ void tick_trace(Slot& sl, int index)
         ts.hit_keys.push_back(key);
         ts.hits++;
         ts.events++;
-        trace_emit(ts, a, sample, kind, ent, coords, normal, speed, u);
-        if (kind[0] == 'p' && kind[1] == 'e' && kind[2] == 'd') {
-            push_stagger(ent, from3, to3, speed, ts.power);
+        const bool is_ped = kind[0] == 'p' && kind[1] == 'e' && kind[2] == 'd';
+        const bool power = ts.power;
+        if (is_ped) {
+            // arm dismemberment + impulse before the synchronous trace_hit event: the
+            // controller's APPLY_DAMAGE_TO_PED runs inside trace_emit and the engine
+            // roll (if the hit reaches the weapon-hit response) happens right there.
+            push_stagger(ent, from3, to3, speed, power);
             arm_dismember(ts, speed);
         }
+        trace_emit(ts, a, sample, kind, ent, coords, normal, speed, u);
         return ts.events < kTraceMaxEventsPerWindow;
     };
 
@@ -2267,7 +2285,7 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
     const std::string_view json(payload.data ? payload.data : "", payload.len);
     const std::string cmd = json_str(json, "cmd");
     if (cmd == "hello") {
-        status(R"({"cmd":"ready","version":"1.4.0","trace":"1","trace_samples":"1","api":"2"})");
+        status(R"({"cmd":"ready","version":"1.5.0","trace":"1","trace_samples":"1","api":"2"})");
         return;
     }
     if (cmd == "play") {
@@ -2307,6 +2325,23 @@ void VISE_CALL on_event(void*, vise_str_view_t, vise_str_view_t payload)
                 stop_slot(sl);
                 clear_trace(&sl);
             }
+        }
+        return;
+    }
+    if (cmd == "slowmo") {
+        if (json_str(json, "active") == "1") {
+            float scale = std::strtof(json_str(json, "scale").c_str(), nullptr);
+            if (!(scale >= 0.05f && scale <= 1.0f))
+                scale = 0.05f;
+            float dur = std::strtof(json_str(json, "duration").c_str(), nullptr);
+            if (!(dur > 0.0f && dur <= 8.0f))
+                dur = 3.0f;
+            g.slowmo_scale.store(scale, std::memory_order_relaxed);
+            g.slowmo_until_ms.store(GetTickCount64() + static_cast<uint64_t>(dur * 1000.0f), std::memory_order_relaxed);
+            g.slowmo_want.store(1, std::memory_order_release);
+        } else {
+            g.slowmo_want.store(0, std::memory_order_release);
+            g.slowmo_until_ms.store(0, std::memory_order_relaxed);
         }
         return;
     }
@@ -2574,6 +2609,83 @@ void tick_root_motion(Slot& sl)
     a->motion_applied_y += dly;
 }
 
+bool set_time_scale_native(float scale)
+{
+    if (!g.host.has_natives())
+        return false;
+    vise::NativeCall nc;
+    nc.push_f32(scale);
+    return g.host.invoke_native(kNatSetTimeScale, nc) == VISE_OK;
+}
+
+float get_time_scale_native()
+{
+    if (!g.host.has_natives())
+        return 1.0f;
+    vise::NativeCall nc;
+    if (g.host.invoke_native(kNatGetScriptTimeScale, nc) != VISE_OK)
+        return 1.0f;
+    const float v = nc.return_f32();
+    return (v >= 0.05f && v <= 1.0f) ? v : 1.0f;
+}
+
+void tick_focus_slowmo()
+{
+    const uint64_t now = GetTickCount64();
+    bool want = g.slowmo_want.load(std::memory_order_acquire) != 0;
+    if (want && now >= g.slowmo_until_ms.load(std::memory_order_relaxed)) {
+        g.slowmo_want.store(0, std::memory_order_release);
+        want = false;
+    }
+    if (want) {
+        const float scale = std::clamp(g.slowmo_scale.load(std::memory_order_relaxed), 0.05f, 1.0f);
+        if (!g.slowmo_applied) {
+            if (!g.slowmo.ensure_installed(g.base, g.image_size)) {
+                if (!g.slowmo_warned) {
+                    g.slowmo_warned = true;
+                    plog(VISE_LOG_WARN,
+                         "vi-katana: focus slow-mo unavailable (physics hooks conflict or unsupported build); world not slowed");
+                }
+                g.slowmo_want.store(0, std::memory_order_release);
+                return;
+            }
+            const float prev = get_time_scale_native();
+            if (!set_time_scale_native(scale)) {
+                if (!g.slowmo_warned) {
+                    g.slowmo_warned = true;
+                    plog(VISE_LOG_WARN, "vi-katana: focus slow-mo native unavailable; world not slowed");
+                }
+                g.slowmo_want.store(0, std::memory_order_release);
+                return;
+            }
+            g.slowmo_prev_scale = prev;
+            g.slowmo_applied = true;
+            g.slowmo_next_apply_ms = now + 100u;
+            plog(VISE_LOG_INFO, "vi-katana: focus slow-mo start scale=%.2f", scale);
+        }
+        if (!g.slowmo.update(true, scale)) {
+            g.slowmo.deactivate();
+            (void)set_time_scale_native(g.slowmo_prev_scale);
+            g.slowmo_applied = false;
+            g.slowmo_want.store(0, std::memory_order_release);
+            if (!g.slowmo_warned) {
+                g.slowmo_warned = true;
+                plog(VISE_LOG_WARN, "vi-katana: focus slow-mo compensation unavailable; world not slowed");
+            }
+            return;
+        }
+        if (now >= g.slowmo_next_apply_ms) {
+            (void)set_time_scale_native(scale);
+            g.slowmo_next_apply_ms = now + 100u;
+        }
+    } else if (g.slowmo_applied) {
+        g.slowmo.deactivate();
+        (void)set_time_scale_native(g.slowmo_prev_scale);
+        g.slowmo_applied = false;
+        plog(VISE_LOG_INFO, "vi-katana: focus slow-mo end (restored scale=%.2f)", g.slowmo_prev_scale);
+    }
+}
+
 void VISE_CALL on_tick(void*, double)
 {
     int new_hi = 0;
@@ -2593,6 +2705,7 @@ void VISE_CALL on_tick(void*, double)
             plog(VISE_LOG_INFO, "vi-katana: dismember roll not reached for the last ped hit");
         }
     }
+    tick_focus_slowmo();
     free_retired();
 }
 
@@ -2614,7 +2727,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return st;
     if (g.host)
         return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto st = vise::fill_info(info, "vi-katana", "1.4.0", "VI Katana"); st != VISE_OK)
+    if (const auto st = vise::fill_info(info, "vi-katana", "1.5.0", "VI Katana"); st != VISE_OK)
         return st;
     g.host = api;
     if (!api.has_hooks()) {
@@ -2628,6 +2741,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return VISE_OK;
     }
     g.base = img.base_address;
+    g.image_size = static_cast<std::size_t>(img.image_size);
     if (!check_fn(kHandleToEntity, "handle_to_entity") || !check_fn(kPedSkeleton, "ped_skeleton") ||
         !check_fn(kBoneIndex, "bone_index") || !check_fn(kParentOf, "parent_of") || !check_fn(kEnqueuePose, "enqueue_pose")) {
         return VISE_OK;
@@ -2682,6 +2796,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
 VISE_PLUGIN_SHUTDOWN(void*)
 {
+    g.slowmo.shutdown();
     if (g.host)
         g.host.log(VISE_LOG_INFO, "vi-katana: shutdown");
 }

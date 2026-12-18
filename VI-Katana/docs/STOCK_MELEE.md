@@ -16,6 +16,13 @@ All of these are applied to the player ped in `set_stock_melee_disabled()` in
 unload. Attack input is still read with `PAD::IS_CONTROL_PRESSED`, so the mod's
 own pose/trace attack trigger keeps working when the native action is off.
 
+The per-weapon `engine_hits` pref (default **off**, experimental) skips this
+suppression and leaves the stock carrier melee action running while keeping the
+zeroed damage modifiers, so the engine's own weapon-hit response (reaction and
+dismemberment roll) can run. It conflicts with the pose-only swing timing and
+needs live verification; switching it on logs `stock melee hit response left
+running (engine_hits)` and restores any previously applied flags first.
+
 | Native | Effect |
 | --- | --- |
 | `PED::SET_PED_CONFIG_FLAG(ped, 25, true)` | `PCF_DisableMelee` (ePedScriptConfigFlags, VISE 1.0.2.1 flag table) — disables the ped's melee attacks. |

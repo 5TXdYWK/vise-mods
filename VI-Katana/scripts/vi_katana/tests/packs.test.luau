@@ -218,7 +218,7 @@ T.test("selecting a pack weapon drives its carrier, prop, custom trace profile, 
     local s = last_sfx()
     T.truthy(s ~= nil and s.cmd == "play", "spear swing should play a sound")
     T.equal(s.name, "pack_spear/swing_01.wav", "sound comes from the spear's own sound set")
-    T.equal(s.vol, "0.85")
+    T.equal(s.vol, "0.12", "normal swing uses the calibrated SFX_GAIN.swing volume")
     melee(false)
     T.wait(1200)
 

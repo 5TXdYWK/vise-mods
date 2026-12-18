@@ -1,4 +1,4 @@
-# Melee weapon packs (VI Katana 1.4.0, pack API v2)
+# Melee weapon packs (VI Katana 1.5.0, pack API v2)
 
 VI Katana is both the built-in katana and a small melee runtime. Other mods add
 weapons as **packs**: one Luau script registers data (weapon profile, kits,
@@ -58,7 +58,9 @@ vise.events.emit("vi_katana:register_pack", {
     default_sound_set = "my_pack_spear_sfx",
     defaults = {                      -- optional per-weapon tuning
       trace_hit_damage = 30, trace_damage = 0, gore = true, gore_head_explode = true,
+      hit_reaction = true, hit_ragdoll = false, engine_hits = false,
     },
+    scaling = { health = true, stamina = false, focus = false }, -- opt-in stat scaling (default off)
     price = 50,                       -- scripted shop price (default 50)
   } },
 
@@ -131,12 +133,29 @@ using the same id is rejected.
 | `trace` | no | Inline shortcut `{ samples = { {x,y,z}, ... } }` (or just the sample array); registered as `<id>_trace`. |
 | `default_kit` | no | Kit selected on first use (fallback: first registered kit for this weapon). |
 | `default_sound_set` | no | Sound set selected on first use (fallback: shared `"off"` set). |
-| `defaults` | no | Default `trace_hit_damage` (25), `trace_damage` (0), `gore` (true), `gore_head_explode` (true) for this weapon before the player changes them. |
+| `defaults` | no | Default `trace_hit_damage` (25), `trace_damage` (0), `gore` (true), `gore_head_explode` (true), `hit_reaction` (true), `hit_ragdoll` (false), `engine_hits` (false) for this weapon before the player changes them. |
+| `scaling` | no | Opt-in stat scaling table `{ health = bool, stamina = bool, focus = bool }`; every field defaults to `false`. See [Stat scaling](#stat-scaling). |
 | `price`, `wallet` | no | Scripted shop price (default 50) and wallet bucket (default player cash). |
 
-Each weapon has separate kit and sound-set selections and separate damage/gore
-toggles. The built-in katana keeps the legacy top-level settings fields; every
+Each weapon has separate kit and sound-set selections and separate damage/gore/reaction
+toggles (`trace_hit_damage`, `trace_damage`, `gore`, `gore_head_explode`, `hit_reaction`,
+`hit_ragdoll`, `engine_hits`). The built-in katana keeps the legacy top-level settings fields; every
 other weapon's overrides are stored under `settings.weapon_prefs[<weapon id>]`.
+
+### Stat scaling
+
+Pack weapons do not scale with player stats unless their profile opts in
+through `scaling`. The built-in katana enables all three. Training skill levels
+come from the game's `CurrentLevel` stat mirror (`STATS::STAT_ID_GET_INT`,
+0-based `0..3` = Fitness app levels `1..4`; Lucia's Strength level 5 clamps to
+the max). If the stat IDs are unavailable the scaling stays neutral (no
+penalty, no focus trigger).
+
+| Field | Effect when `true` |
+| --- | --- |
+| `health` | Ped trace damage scales 50% at Strength level 1 to 100% at level 4 (rounded to the nearest HP). |
+| `stamina` | Attack clip playback rate scales 90% at Cardio level 1 to 110% at level 4 (applied to pose rate, timing and auto-finish together). Each attack clip also drains a small amount of stamina proportional to its playback duration (`0.05` of the bar per second, scaled by `PED::_GET_PED_MAX_STAMINA` when readable, i.e. ~3.8% for a 0.75 s swing). Charge intro/loop clips do not drain. |
+| `focus` | At Focus level 3+ (Fitness app) each new attack can trigger a brief world slowdown at `0.05x` while the local player stays real-time (QuicksilverVI-style plugin timestep compensation): 1 second at level 3, 3 seconds at level 4, with a 6 s cooldown after the effect. The controller emits `vi_katana:pose { cmd = "slowmo", active = "1", scale = "0.050", duration = "1.000" \| "3.000" }` and the plugin applies/restores `MISC::SET_TIME_SCALE` plus the local-player hooks. The controller also holds `postfx_desaturation` at 55% of the current game value via `VISE::_SET_TIMECYCLE_VAR_OVERRIDE` for visual feedback and calls `AUDIO::ACTIVATE_AUDIO_SLOWMO_MODE` (`0xD6D358F3` = `SLOWMO_T1_RAYFIRE_EXPLOSION`) / `AUDIO::DEACTIVATE_AUDIO_SLOWMO_MODE` for the audio pitch-down, clearing/deactivating both on expiry/cleanup. If the required raw hook sites are owned by another plugin (VISE Menu Fast Run, QuicksilverVI), the world is not slowed at all. |
 
 ### Trace profiles
 
@@ -250,6 +269,10 @@ trace, debug draw and attach rotations stay meaningful.
 - `vi-katana.asi` 1.4.0 adds per-play `trace_samples` and safe clip subfolders;
   packs should require runtime API v2 (`vi_katana:runtime_ready` payload `api = 2`)
   and plugin `version >= 1.4.0` for custom trace profiles and subfolder clips.
+  1.5.0 adds per-weapon `scaling` and the plugin-side Focus slow-motion
+  compensation. Focus slow-mo needs the plugin's raw physics/anim hook sites to
+  be unowned by another mod; without them, scaling still works but Focus never
+  slows the world (the plugin logs `focus slow-mo unavailable`).
 - Blade trace cost grows with sample count × up to 4 sub-chords per tick; keep
   profiles to the minimum samples that cover the edge (the katana uses 9).
 - Trace surface material is not available; every world contact plays the chosen

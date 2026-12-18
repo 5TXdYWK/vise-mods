@@ -79,6 +79,26 @@ local CANCEL_FRACTION = 0.70
 -- Debug attack slow-mo cycle, as a multiplier on the clip playback rate.
 local DEBUG_SLOW_STEPS = { 1.0, 0.5, 0.25 }
 
+-- Stat scaling (per-weapon opt-in via profile.scaling = { health, stamina, focus }).
+-- Training skill levels are zero-based 0..3 (Fitness app displays 1..4).
+local STAT_PREFIX = 0x29BF0DEE -- joaat("CurrentLevel")
+local STAT_SKILLS = {
+    strength = 0xBA36579A,
+    cardio = 0x151FA137,
+    focus = 0xE391E9E5,
+}
+local STAT_SCOPES = {
+    [0x072B3FF4] = 0x25350E5C, -- player_jason
+    [0xD058819F] = 0xB3634B85, -- player_lucia
+}
+local STAT_REFRESH_INTERVAL = 0.5
+local STAMINA_COST_PER_SECOND = 0.05 -- fraction of the stamina bar per second of clip playback
+local FOCUS_WORLD_SCALE = 0.05 -- Quicksilver-style world slowdown while Focus is active
+local FOCUS_COOLDOWN = 6.0 -- seconds after a Focus slowdown before the next one can trigger
+local FOCUS_FX_DESATURATION = vise.joaat("postfx_desaturation")
+local FOCUS_FX_DESAT_FACTOR = 0.55 -- scale the game's own desaturation while Focus slow-mo runs
+local FOCUS_AUDIO_SLOWMO_MODE = 0xD6D358F3 -- joaat("SLOWMO_T1_RAYFIRE_EXPLOSION")
+
 -- Moveset kits. Each kit is self-contained: stable id (saved in settings), menu
 -- label/description, `clip_defs` and `attack_banks`. Clips live flat in
 -- scripts/vi_katana/poses/ and must have globally unique names across kits (the
@@ -554,6 +574,7 @@ local WEAPONS = {
         default_sound_set = DEFAULT_SOUND_SET,
         price = SHOP_PRICE,
         wallet = WALLET,
+        scaling = { health = true, stamina = true, focus = true },
     },
 }
 local WEAPON_BY_ID = {}
@@ -582,6 +603,9 @@ local DEFAULTS = {
     trace_debug = false, -- draw the swept blade edge / hit markers in the world
     gore = true, -- blood/injury packs + blood-by-zone + bleeding wound on ped trace hits
     gore_head_explode = true, -- explode the head when a trace hit is lethal (PED::EXPLODE_PED_HEAD)
+    hit_reaction = true, -- play a hit-reaction animation on the ped for each blade-trace ped hit
+    hit_ragdoll = false, -- experimental: request a short ragdoll on power/heavy ped trace hits
+    engine_hits = false, -- experimental: leave the stock carrier melee hit response running (reaction + dismember roll)
     sound_set = DEFAULT_SOUND_SET, -- swing/impact sound set id (see SOUND_SETS)
     active_weapon = KATANA_ID, -- selected weapon profile id (menu cycles registered weapons)
     weapon_prefs = {}, -- per-weapon overrides for external profiles: [weapon_id] = { key = value }
@@ -590,7 +614,8 @@ local DEFAULTS = {
 -- Per-weapon preference keys (katana keeps using the legacy top-level fields above).
 local PER_WEAPON_KEYS = {
     moveset_kit = true, sound_set = true, trace_hit_damage = true, trace_damage = true,
-    gore = true, gore_head_explode = true, granted = true, purchased = true,
+    gore = true, gore_head_explode = true, hit_reaction = true, hit_ragdoll = true, engine_hits = true,
+    granted = true, purchased = true,
 }
 
 local function valid_pref_value(key: string, value: any): boolean
@@ -600,7 +625,8 @@ local function valid_pref_value(key: string, value: any): boolean
     if key == "trace_hit_damage" or key == "trace_damage" then
         return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
     end
-    if key == "gore" or key == "gore_head_explode" or key == "granted" or key == "purchased" then
+    if key == "gore" or key == "gore_head_explode" or key == "hit_reaction" or key == "hit_ragdoll" or key == "engine_hits"
+        or key == "granted" or key == "purchased" then
         return type(value) == "boolean"
     end
     return false
@@ -771,11 +797,15 @@ local function kit_rate_scale(scale: any): number
     return 1.0
 end
 
--- Effective pose rate: base rate * slow-mo * kit speed, kept inside the
--- plugin's 0.25..3.0 clamp so the rate sent to the plugin and the auto-finish
+-- Effective pose rate: base rate * slow-mo * kit speed * stat speed, kept inside
+-- the plugin's 0.25..3.0 clamp so the rate sent to the plugin and the auto-finish
 -- time agree.
-local function effective_rate(base: number, slow: number, scale: any): number
-    return clamp(base * debug_slow_valid(slow) * kit_rate_scale(scale), RATE_MIN, MAX_RATE)
+local function effective_rate(base: number, slow: number, scale: any, stat_mult: number?): number
+    local m = 1.0
+    if type(stat_mult) == "number" and stat_mult == stat_mult and stat_mult > 0 and stat_mult < math.huge then
+        m = stat_mult
+    end
+    return clamp(base * debug_slow_valid(slow) * kit_rate_scale(scale) * m, RATE_MIN, MAX_RATE)
 end
 
 -- Debug HUD text: (title, detail). `a` is the active attack record or nil.
@@ -1096,6 +1126,122 @@ local function gore_apply_ped(target: string, now: number)
     end
     gore.bleed[target] = now + GORE_BLEED_SECONDS
     trace.gore_ops += 1
+end
+
+-- Hit reactions on ped blade hits -------------------------------------------------
+-- `TASK::PLAY_ENTITY_SCRIPTED_ANIM` (verified 1.0.2.1 replacement for the removed
+-- TASK_PLAY_ANIM) plays the game's own melee hit-react clips so the ped visibly
+-- stumbles / is knocked back even though the stock carrier hit response never runs.
+-- ScriptedAnimParams is a 0x90-byte struct (VISE docs/re-deep + docs/research/
+-- hit_reaction/REPORT.md); dict and clip are JOAAT32 hashes.
+local REACTION_DICT_HASH = 0x11D092AF -- gameplay@melee@unarmed@hit_reacts@variations
+local REACTION_CLIP_LIGHT_FRONT = 0x2A1E4C30 -- hit_head_front_stumble_v2
+local REACTION_CLIP_LIGHT_BACK = 0x49D7E982 -- hit_head_back_stumble_v2
+local REACTION_CLIP_HEAVY_LEFT = 0xC91F7FC4 -- hit_head_left_heavy_knockback_v2
+local REACTION_CLIP_HEAVY_RIGHT = 0x66234695 -- hit_head_right_heavy_knockback_v2
+local SCRIPTED_ANIM_PARAMS_SIZE = 0x90
+local REACTION_DICT_RETRY = 1.0
+local RAGDOLL_SCRIPT = 0xE7A8CDF1 -- RagdollParams.typeHash "script"
+local RAGDOLL_BLOCK_MASK = 0x90 -- RBF_MELEE (0x80) | RBF_PLAYER_IMPACT (0x10)
+
+local reaction = {
+    anim_loaded = false,
+    next_dict_t = 0.0,
+    anims = 0,
+    ragdolls = 0,
+    heavy_side = false,
+}
+
+local function reaction_dict_check(request_if_missing: boolean): boolean
+    if reaction.anim_loaded then
+        return true
+    end
+    local ok, loaded = call("STREAMING::HAS_ANIM_DICT_LOADED", "u32->b", REACTION_DICT_HASH)
+    if ok and loaded == true then
+        reaction.anim_loaded = true
+        return true
+    end
+    if request_if_missing then
+        call("STREAMING::REQUEST_ANIM_DICT", "u32->", REACTION_DICT_HASH)
+    end
+    return false
+end
+
+-- Called each active tick so the reaction dictionary streams before the first hit.
+local function tick_reaction_dict(now: number)
+    if reaction.anim_loaded or now < reaction.next_dict_t then
+        return
+    end
+    reaction.next_dict_t = now + REACTION_DICT_RETRY
+    reaction_dict_check(true)
+end
+
+local function ped_faces_hit(attacker: string?, target: string, x: number, y: number, z: number): boolean
+    if not attacker then
+        return true
+    end
+    local okp, px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", attacker, false)
+    local okf, fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", target)
+    if not okp or not okf or type(px) ~= "number" or type(py) ~= "number"
+        or type(fx) ~= "number" or type(fy) ~= "number" then
+        return true
+    end
+    local dx, dy = px - x, py - y
+    local fl = math.sqrt(fx * fx + fy * fy)
+    local dl = math.sqrt(dx * dx + dy * dy)
+    if fl < 0.05 or dl < 0.05 then
+        return true
+    end
+    return (fx * dx + fy * dy) / (fl * dl) > 0.2
+end
+
+-- Returns a short debug tag ("stumble" / "knockback") when the clip was issued.
+local function play_hit_reaction(target: string, power: boolean, front: boolean): string?
+    if not reaction_dict_check(true) then
+        return nil
+    end
+    local clip = REACTION_CLIP_LIGHT_FRONT
+    local tag = "stumble"
+    if power then
+        reaction.heavy_side = not reaction.heavy_side
+        clip = if reaction.heavy_side then REACTION_CLIP_HEAVY_LEFT else REACTION_CLIP_HEAVY_RIGHT
+        tag = "knockback"
+    elseif not front then
+        clip = REACTION_CLIP_LIGHT_BACK
+    end
+    local params = buffer.create(SCRIPTED_ANIM_PARAMS_SIZE)
+    buffer.writeu32(params, 0x08, REACTION_DICT_HASH)
+    buffer.writeu32(params, 0x0C, clip)
+    buffer.writef32(params, 0x10, 0.08) -- blendIn
+    buffer.writef32(params, 0x14, 0.12) -- blendOut
+    buffer.writef32(params, 0x18, 1.0) -- playbackRate
+    buffer.writei32(params, 0x1C, 0) -- durationOrMode: 0 = clip default
+    buffer.writef32(params, 0x20, 0.0) -- startPhase
+    buffer.writef32(params, 0x24, 1.0) -- weight
+    local ok = call("TASK::PLAY_ENTITY_SCRIPTED_ANIM", "h,buf->", target, params)
+    if not ok then
+        return nil
+    end
+    reaction.anims += 1
+    return tag
+end
+
+-- Experimental ragdoll retry: enable ragdoll, clear melee/player-impact blocking bits,
+-- then request a short "script" ragdoll. RagdollParams = {typeHash, minTime, maxTime, scriptMode}.
+local function request_hit_ragdoll(target: string, power: boolean): boolean
+    call("PED::SET_PED_CAN_RAGDOLL", "h,b->", target, true)
+    call("PED::CLEAR_RAGDOLL_BLOCKING_FLAGS", "h,u32->", target, RAGDOLL_BLOCK_MASK)
+    local params = buffer.create(16)
+    buffer.writeu32(params, 0, RAGDOLL_SCRIPT)
+    buffer.writei32(params, 4, if power then 700 else 450)
+    buffer.writei32(params, 8, if power then 1600 else 900)
+    buffer.writei32(params, 12, 0)
+    local ok, res = call("PED::_REQUEST_RAGDOLL_FOR_PED", "h,buf->b", target, params)
+    if ok and res == true then
+        reaction.ragdolls += 1
+        return true
+    end
+    return false
 end
 
 local prop: any = nil -- forward declaration: pose_play reads prop.obj to arm blade tracing
@@ -1560,7 +1706,213 @@ local S = {
     stock_disabled = false, -- stock carrier melee mechanics currently suppressed
     stock_disabled_ped = nil :: string?, -- player ped whose stock melee is suppressed
     next_stock_disable_t = 0.0, -- re-assert time (engine clears some melee disable bits itself)
+    stats_ped = nil :: string?,
+    stats_weapon = nil :: string?,
+    stats_next_t = 0.0,
+    strength_level = nil :: number?,
+    cardio_level = nil :: number?,
+    focus_level = nil :: number?,
+    focus_active = false,
+    focus_until = 0.0,
+    focus_next = 0.0,
+    focus_fx_held = false,
+    focus_audio_held = false,
 }
+
+-- Stat scaling / focus helpers ------------------------------------------------
+
+local function weapon_scaling(key: string): boolean
+    local sc = active_weapon.scaling
+    return type(sc) == "table" and sc[key] == true
+end
+
+local STAT_IDS = {}
+local STAT_OUT = buffer.create(8)
+
+local function stat_id_buffer(skill_hash: number, scope_hash: number)
+    local by_scope = STAT_IDS[scope_hash]
+    if not by_scope then
+        by_scope = {}
+        STAT_IDS[scope_hash] = by_scope
+    end
+    local id = by_scope[skill_hash]
+    if not id then
+        id = buffer.create(16)
+        buffer.writeu32(id, 0, STAT_PREFIX)
+        buffer.writeu32(id, 4, skill_hash)
+        buffer.writeu32(id, 8, scope_hash)
+        buffer.writeu32(id, 12, 0xFFFFFFFF)
+        by_scope[skill_hash] = id
+    end
+    return id
+end
+
+local function read_skill_level(skill_hash: number, scope_hash: number): number?
+    local id = stat_id_buffer(skill_hash, scope_hash)
+    local okv, valid = call("STATS::STAT_ID_IS_VALID", "buf->b", id)
+    if not okv or valid ~= true then
+        return nil
+    end
+    buffer.writei32(STAT_OUT, 0, 0)
+    local okg, got = call("STATS::STAT_ID_GET_INT", "buf,buf->b", id, STAT_OUT)
+    if not okg or got ~= true then
+        return nil
+    end
+    local level = buffer.readi32(STAT_OUT, 0)
+    if type(level) ~= "number" or level < 0 then
+        return nil
+    end
+    return level
+end
+
+local function update_stat_levels(ped: string)
+    if S.stats_weapon ~= active_weapon.id or S.stats_ped ~= ped then
+        S.stats_weapon = active_weapon.id
+        S.stats_ped = ped
+        S.stats_next_t = 0.0
+        S.strength_level = nil
+        S.cardio_level = nil
+        S.focus_level = nil
+    end
+    local want_health = weapon_scaling("health")
+    local want_stamina = weapon_scaling("stamina")
+    local want_focus = weapon_scaling("focus")
+    if not (want_health or want_stamina or want_focus) then
+        return
+    end
+    if S.clock < S.stats_next_t then
+        return
+    end
+    S.stats_next_t = S.clock + STAT_REFRESH_INTERVAL
+    local okc, char_hash = call("PLAYER::_GET_PLAYER_CHARACTER_HASH", "i32->u32", 0)
+    local scope = if okc and type(char_hash) == "number" then STAT_SCOPES[char_hash] else nil
+    if not scope then
+        S.strength_level = nil
+        S.cardio_level = nil
+        S.focus_level = nil
+        return
+    end
+    S.strength_level = if want_health then read_skill_level(STAT_SKILLS.strength, scope) else nil
+    S.cardio_level = if want_stamina then read_skill_level(STAT_SKILLS.cardio, scope) else nil
+    S.focus_level = if want_focus then read_skill_level(STAT_SKILLS.focus, scope) else nil
+end
+
+local function strength_damage_multiplier(): number
+    if not weapon_scaling("health") then
+        return 1.0
+    end
+    local level = S.strength_level
+    if type(level) ~= "number" then
+        return 1.0
+    end
+    return 0.5 + 0.5 * clamp(level / 3.0, 0.0, 1.0)
+end
+
+local function cardio_rate_multiplier(): number
+    if not weapon_scaling("stamina") then
+        return 1.0
+    end
+    local level = S.cardio_level
+    if type(level) ~= "number" then
+        return 1.0
+    end
+    return 0.9 + 0.2 * clamp(level / 3.0, 0.0, 1.0)
+end
+
+local function focus_slowdown_duration(): number
+    if not weapon_scaling("focus") then
+        return 0.0
+    end
+    local level = S.focus_level
+    if type(level) ~= "number" then
+        return 0.0
+    end
+    if level >= 3 then
+        return 3.0
+    elseif level >= 2 then
+        return 1.0
+    end
+    return 0.0
+end
+
+local function focus_fx_clear()
+    if S.focus_fx_held then
+        S.focus_fx_held = false
+        call("VISE::_CLEAR_TIMECYCLE_VAR_OVERRIDE", "u32->b", FOCUS_FX_DESATURATION)
+    end
+    if S.focus_audio_held then
+        S.focus_audio_held = false
+        call("AUDIO::DEACTIVATE_AUDIO_SLOWMO_MODE", "u32->", FOCUS_AUDIO_SLOWMO_MODE)
+    end
+end
+
+local function focus_fx_apply()
+    if not S.focus_audio_held then
+        local ok_a = call("AUDIO::ACTIVATE_AUDIO_SLOWMO_MODE", "u32->", FOCUS_AUDIO_SLOWMO_MODE)
+        S.focus_audio_held = ok_a
+    end
+    if S.focus_fx_held then
+        return
+    end
+    local ok, base = call("VISE::_GET_TIMECYCLE_VAR", "u32->f32", FOCUS_FX_DESATURATION)
+    if not ok or type(base) ~= "number" or base ~= base then
+        return
+    end
+    local ok2, held = call("VISE::_SET_TIMECYCLE_VAR_OVERRIDE", "u32,f32->b", FOCUS_FX_DESATURATION, base * FOCUS_FX_DESAT_FACTOR)
+    S.focus_fx_held = ok2 and held == true
+end
+
+local function focus_stop()
+    focus_fx_clear()
+    if S.focus_active then
+        S.focus_active = false
+        S.focus_until = 0.0
+        pcall(vise.events.emit, POSE_EVENT, { cmd = "slowmo", active = "0" })
+    end
+end
+
+local function focus_start()
+    local duration = focus_slowdown_duration()
+    if duration <= 0 or S.focus_active or S.clock < S.focus_next then
+        return
+    end
+    S.focus_active = true
+    S.focus_until = S.clock + duration
+    S.focus_next = S.clock + duration + FOCUS_COOLDOWN
+    local ok = pcall(vise.events.emit, POSE_EVENT, {
+        cmd = "slowmo",
+        active = "1",
+        scale = string.format("%.3f", FOCUS_WORLD_SCALE),
+        duration = string.format("%.3f", duration),
+    })
+    if ok then
+        focus_fx_apply()
+        if settings.debug_overlay then
+            vise.log(TAG .. string.format("focus slow-mo %.2fs (level %d, world %.2fx)", duration, (tonumber(S.focus_level) or 2) + 1, FOCUS_WORLD_SCALE))
+        end
+    else
+        S.focus_active = false
+        S.focus_until = 0.0
+    end
+end
+
+local function on_attack_clip(ped: string, def: any, duration: number)
+    local kind = if type(def) == "table" then def.kind else nil
+    if kind == "charge_intro" or kind == "charge_loop" then
+        return
+    end
+    if weapon_scaling("stamina") then
+        local cost = math.max(0.005, duration * STAMINA_COST_PER_SECOND)
+        local okmax, max_stam = call("PED::_GET_PED_MAX_STAMINA", "h->f32", ped)
+        if okmax and type(max_stam) == "number" and max_stam == max_stam and max_stam > 0 and max_stam < math.huge then
+            cost = cost * max_stam
+        end
+        call("PED::CHANGE_PED_STAMINA", "h,f32->b", ped, -cost)
+    end
+    if weapon_scaling("focus") then
+        focus_start()
+    end
+end
 
 -- Sound effects (swing whooshes + impact hits) ---------------------------------
 -- Played in-world with VISE's Luau spatial audio (vise.audio.play_at/listener).
@@ -1839,6 +2191,7 @@ local function restore_stock_melee()
 end
 
 local function cleanup(ped: string?, stop_pose: boolean)
+    focus_stop()
     restore_stock_melee()
     restore_stock_damage()
     if ped then
@@ -1871,7 +2224,7 @@ local function graph_play(ped: string, clip_id: string, step: number, trigger: s
             base_rate = clamp(def.dur / swing, RATE_MIN, MAX_RATE)
         end
     end
-    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale)
+    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale, cardio_rate_multiplier())
     local rate_text = string.format("%.3f", rate)
     rate = tonumber(rate_text) or rate
     pose_play(ped, def.clip, {
@@ -1879,6 +2232,7 @@ local function graph_play(ped: string, clip_id: string, step: number, trigger: s
         rate = rate_text,
     }, def)
     local duration = def.dur / rate
+    on_attack_clip(ped, def, duration)
     local open_at = if def.window then S.clock + def.window.open * duration else nil
     local close_at = if def.window then S.clock + def.window.close * duration else nil
     S.attack = {
@@ -2033,7 +2387,7 @@ local function start_attack(ped: string, edge: string?)
     end
     -- Kit speed and debug slow-mo scale the pose rate and the auto-finish time
     -- together. note_release() still measures the raw control hold.
-    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale)
+    local rate = effective_rate(base_rate, settings.debug_slow, active_kit.rate_scale, cardio_rate_multiplier())
     local rate_text = string.format("%.3f", rate)
     rate = tonumber(rate_text) or rate -- the plugin parses this exact string
     pose_play(ped, entry.clip, {
@@ -2041,6 +2395,7 @@ local function start_attack(ped: string, edge: string?)
         rate = rate_text,
     }, entry)
     local duration = entry.dur / rate
+    on_attack_clip(ped, entry, duration)
     S.attack = {
         clip = entry.clip,
         trigger = trigger,
@@ -2178,7 +2533,10 @@ vise.events.on(TRACE_HIT, function(msg: any)
         local carrier = active_weapon.carrier
         local melee = math.max(0, math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0))
         local bonus = math.max(0, math.floor(tonumber(weapon_pref_get("trace_damage")) or 0))
-        damage = melee + bonus
+        local raw_damage = melee + bonus
+        if raw_damage > 0 then
+            damage = math.max(1, math.floor(raw_damage * strength_damage_multiplier() + 0.5))
+        end
         local hp_before = nil
         if damage > 0 and S.ped then
             local okh0, hp0 = call("ENTITY::GET_ENTITY_HEALTH", "h->i32", target)
@@ -2212,6 +2570,23 @@ vise.events.on(TRACE_HIT, function(msg: any)
                 hp_log = string.format(" hp=%d->%d%s", hp_before, hp1, if burst then " head_burst" else "")
             elseif burst then
                 hp_log = " head_burst"
+            end
+        end
+        local power = msg.power == 1 or msg.power == "1" or msg.power == true
+        if not lethal then
+            local ragdolled = false
+            if power and weapon_pref_get("hit_ragdoll") then
+                ragdolled = request_hit_ragdoll(target, true)
+                if ragdolled then
+                    hp_log = hp_log .. " ragdoll=1"
+                end
+            end
+            if not ragdolled and weapon_pref_get("hit_reaction") then
+                local front = ped_faces_hit(S.ped, target, x, y, z)
+                local tag = play_hit_reaction(target, power, front)
+                if tag then
+                    hp_log = hp_log .. " react=" .. tag
+                end
             end
         end
         if settings.trace_fx then
@@ -2415,6 +2790,7 @@ end
 -- Stop any active swing on its own pose and clear lock/combo state. S.melee_was
 -- is kept so a still-held attack control must release before the new kit swings.
 local function stop_attack_for_kit_change()
+    focus_stop()
     if S.pose_owned and S.ped then
         pose_stop(S.ped)
     end
@@ -2867,7 +3243,8 @@ local function validate_weapon_def(def: any, owner: string): boolean
         end
         local clean = {}
         for k, v in pairs(def.defaults) do
-            if (k == "trace_hit_damage" or k == "trace_damage" or k == "gore" or k == "gore_head_explode")
+            if (k == "trace_hit_damage" or k == "trace_damage" or k == "gore" or k == "gore_head_explode"
+                or k == "hit_reaction" or k == "hit_ragdoll" or k == "engine_hits")
                 and valid_pref_value(k, v) then
                 clean[k] = v
             end
@@ -2888,6 +3265,21 @@ local function validate_weapon_def(def: any, owner: string): boolean
         return false
     end
     if def.default_sound_set ~= nil and (type(def.default_sound_set) ~= "string" or def.default_sound_set == "") then
+        return false
+    end
+    if def.scaling == nil then
+        def.scaling = { health = false, stamina = false, focus = false }
+    elseif type(def.scaling) == "table" then
+        local clean = {}
+        for _, key in ipairs({ "health", "stamina", "focus" }) do
+            local v = def.scaling[key]
+            if v ~= nil and type(v) ~= "boolean" then
+                return false
+            end
+            clean[key] = v == true
+        end
+        def.scaling = clean
+    else
         return false
     end
     return true
@@ -3128,7 +3520,7 @@ vise.events.on("vi_katana:pack_hello", function(_msg: any)
     pcall(vise.events.emit, "vi_katana:runtime_ready", {
         api = PACK_API_VERSION,
         plugin = "vi-katana",
-        version = "1.4.0",
+        version = "1.5.0",
         events = { "vi_katana:register_pack", "vi_katana:kit", "vi_katana:sound", "vi_katana:weapon", "vi_katana:trace_profile" },
     })
 end)
@@ -3322,6 +3714,9 @@ local function tick(dt: number)
     if S.toast_t > 0 then
         S.toast_t = math.max(0, S.toast_t - step)
     end
+    if S.focus_active and S.clock >= S.focus_until then
+        focus_stop()
+    end
     if not vise.native.available() then
         return
     end
@@ -3337,6 +3732,7 @@ local function tick(dt: number)
         shop_buy()
     end
     if not ped or not exists(ped) then
+        focus_stop()
         restore_stock_melee()
         restore_stock_damage()
         if S.pose_owned or S.weapon_hidden or prop.obj or prop.pending then
@@ -3348,6 +3744,7 @@ local function tick(dt: number)
 
     local okdead, dead = call("ENTITY::IS_ENTITY_DEAD", "h->b", ped)
     if okdead and dead == true then
+        focus_stop()
         restore_stock_melee()
         restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
@@ -3362,6 +3759,7 @@ local function tick(dt: number)
         spawn_enable()
     end
     if not settings.enabled then
+        focus_stop()
         restore_stock_melee()
         restore_stock_damage()
         if S.active or S.weapon_hidden or prop.obj or prop.pending or S.pose_owned then
@@ -3406,6 +3804,7 @@ local function tick(dt: number)
     hide_stock_weapon(ped, carrier and prop_ready, S.clock)
 
     if not carrier then
+        focus_stop()
         restore_stock_melee()
         restore_stock_damage()
         if S.pose_owned or S.attack then
@@ -3422,16 +3821,28 @@ local function tick(dt: number)
         return
     end
     update_audio_listener()
+    update_stat_levels(ped)
     suppress_power_defaults()
+    tick_reaction_dict(S.clock)
     if not S.dmg_zeroed or S.dmg_zeroed_ped ~= ped then
         if set_stock_damage_zeroed(ped, true) then
             S.dmg_zeroed = true
             S.dmg_zeroed_ped = ped
         end
     end
+    if weapon_pref_get("engine_hits") then
+        -- Experimental engine-true route: leave the stock carrier melee action alone so
+        -- its hit response (reaction / dismember roll) can run; stock damage stays zeroed.
+        if S.stock_disabled then
+            restore_stock_melee()
+        end
+        if not S.engine_hit_logged then
+            S.engine_hit_logged = true
+            vise.log(TAG .. "stock melee hit response left running (engine_hits)")
+        end
     -- Re-assert periodically: the engine clears some of these bits itself during
     -- melee state transitions (e.g. bits 27/28 at 0x2EA7EBE).
-    if not S.stock_disabled or S.stock_disabled_ped ~= ped or S.clock >= S.next_stock_disable_t then
+    elseif not S.stock_disabled or S.stock_disabled_ped ~= ped or S.clock >= S.next_stock_disable_t then
         if set_stock_melee_disabled(ped, true) then
             if not S.stock_disabled then
                 vise.log(TAG .. string.format("stock %s melee suppressed; only %s acts", active_weapon.carrier_label, active_weapon.label))
@@ -3487,6 +3898,9 @@ refresh_labels = function()
         page:set_toggle("trace_debug", settings.trace_debug)
         page:set_toggle("gore", weapon_pref_get("gore"))
         page:set_toggle("gore_head_explode", weapon_pref_get("gore_head_explode"))
+        page:set_toggle("hit_reaction", weapon_pref_get("hit_reaction"))
+        page:set_toggle("hit_ragdoll", weapon_pref_get("hit_ragdoll"))
+        page:set_toggle("engine_hits", weapon_pref_get("engine_hits"))
         page:set_label("trace_hit_damage", "Trace melee damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_hit_damage")) or 0)) .. " HP per hit")
         page:set_label("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)) .. " HP per hit")
         page:set_label("debug_slow", "Debug slow-mo: " .. debug_slow_label(settings.debug_slow))
@@ -3593,6 +4007,18 @@ if MenuBridge then
             weapon_pref_set("gore_head_explode", on)
             refresh_labels()
         end)
+        page:add_toggle("hit_reaction", "Ped hit reaction animation", "On each ped blade-trace hit, plays a melee hit-react clip on the victim with TASK::PLAY_ENTITY_SCRIPTED_ANIM (gameplay@melee@unarmed@hit_reacts@variations): stumble for normal hits, heavy knockback for power swings. Gives a visible reaction independent of the suppressed stock melee action. Saved per weapon.", weapon_pref_get("hit_reaction"), function(on: boolean)
+            weapon_pref_set("hit_reaction", on)
+            refresh_labels()
+        end)
+        page:add_toggle("hit_ragdoll", "Heavy hit ragdoll (experimental)", "On power/heavy ped blade-trace hits, enables ragdoll, clears melee/player-impact blocking flags and requests a short script ragdoll (PED::_REQUEST_RAGDOLL_FOR_PED, RagdollParams 'script' 0.7-1.6 s). Replaces the hit-react clip on that hit. Needs live verification. Saved per weapon.", weapon_pref_get("hit_ragdoll"), function(on: boolean)
+            weapon_pref_set("hit_ragdoll", on)
+            refresh_labels()
+        end)
+        page:add_toggle("engine_hits", "Stock melee hit response (experimental)", "Leaves the stock carrier melee action enabled while the pose override still plays the katana clip, so the engine's own weapon-hit response (reaction, dismemberment roll) can run; stock outgoing damage stays zeroed. Conflicts with the custom swing timing; test with care. Saved per weapon.", weapon_pref_get("engine_hits"), function(on: boolean)
+            weapon_pref_set("engine_hits", on)
+            refresh_labels()
+        end)
         page:add_action("trace_damage", "Trace bonus damage: " .. tostring(math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)) .. " HP per hit", "Cycles optional bonus HP damage applied to each new blade contact on a ped (0 = none). Added on top of Trace melee damage. Saved per weapon.", function()
             local steps = { 0, 5, 10, 15, 25 }
             local cur = math.floor(tonumber(weapon_pref_get("trace_damage")) or 0)
@@ -3609,7 +4035,7 @@ if MenuBridge then
         end)
         page:add_action("status", "Log weapon status", "Write the active weapon, prop and attack state to the log.", function()
             vise.log(TAG .. string.format(
-                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s) weapon=%s",
+                "status: active=%s prop=%s hidden=%s pose_owned=%s combo=%d slow=%s debug_overlay=%s kit=%s sound=%s swings=%d impacts=%d trace=%s trace_draw=%s hits=%d dmg=%d gore=%d bursts=%d (%s) weapon=%s scale=%d/%d/%d stats=%s/%s/%s focus=%s",
                 tostring(S.active),
                 if prop.obj then "attached" else if prop.pending then "spawning" else "none",
                 tostring(S.weapon_hidden),
@@ -3628,7 +4054,14 @@ if MenuBridge then
                 trace.gore_ops,
                 trace.head_bursts,
                 active_kit.id,
-                active_weapon.id
+                active_weapon.id,
+                if weapon_scaling("health") then 1 else 0,
+                if weapon_scaling("stamina") then 1 else 0,
+                if weapon_scaling("focus") then 1 else 0,
+                tostring(S.strength_level),
+                tostring(S.cardio_level),
+                tostring(S.focus_level),
+                if S.focus_active then "on" else "off"
             ))
         end)
     end)
@@ -3730,7 +4163,7 @@ do
     local ok = pcall(vise.events.emit, "vi_katana:runtime_ready", {
         api = PACK_API_VERSION,
         plugin = "vi-katana",
-        version = "1.4.0",
+        version = "1.5.0",
         events = { "vi_katana:register_pack", "vi_katana:kit", "vi_katana:sound", "vi_katana:weapon", "vi_katana:trace_profile" },
     })
     if ok then

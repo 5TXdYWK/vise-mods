@@ -62,3 +62,34 @@ T.test("suppresses the stock Machete while the carrier is active and restores it
     local blk2 = T.calls("PED::SET_PED_ENABLE_WEAPON_BLOCKING", "h,b")
     T.equal(blk2[#blk2][2], true, "weapon blocking was not restored")
 end)
+
+local function count_config(calls: { { any } }, flag: number, value: boolean): number
+    local n = 0
+    for _, c in ipairs(calls) do
+        if c[2] == flag and c[3] == value then
+            n += 1
+        end
+    end
+    return n
+end
+
+T.test("engine_hits leaves the stock Machete melee action running while active", function()
+    T.reset()
+    setup(CARRIER)
+    T.fake("WEAPON::GET_SELECTED_PED_WEAPON", "u32", CARRIER)
+    T.storage_seed("vi_katana", { vi_katana = {
+        enabled = true, auto_grant = true, granted = true, show_hud = false,
+        adaptive_rate = true, attack_rate = 1.0, combo_gap = 0.85,
+        debug_overlay = false, debug_slow = 1.0, moveset_kit = "katana_2h",
+        blade_trace = true, gore = false, gore_head_explode = false,
+        hit_reaction = false, hit_ragdoll = false, engine_hits = true,
+    } })
+    local nrel = T.reload()
+    T.truthy(nrel >= 1, "reload applied: " .. tostring(nrel))
+    T.wait(200)
+    local cfg = T.calls("PED::SET_PED_CONFIG_FLAG", "h,i32,b")
+    T.equal(count_config(cfg, 25, true), 0, "PCF_DisableMelee must not be set with engine_hits")
+    T.equal(count_config(cfg, 131, true), 0, "PCF_DisableGrappleByPlayer must not be set with engine_hits")
+    T.equal(#T.calls("PED::_SET_PED_MELEE_ACTION_DISABLE_FLAG", "h,i32"), 0, "no melee action disable bits with engine_hits")
+    T.logged("stock melee hit response left running (engine_hits)")
+end)
