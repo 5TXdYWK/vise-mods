@@ -1,21 +1,3 @@
-# Python caches
-__pycache__/
-*.py[cod]
-
-# Build intermediates / link artifacts / logs
-*.pdb
-*.exp
-*.lib
-*.ilk
-*.log
-*.tmp
-
-# VI Katana local build outputs (sources, build script, assets and dist zip are tracked)
-VI-Katana/build/*
-!VI-Katana/build/build.cmd
-VI-Katana/tests/*.exe
-VI-Katana/*.obj
-
 # Scratch / research work (never committed)
 _work/
 
